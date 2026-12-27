@@ -1,0 +1,7 @@
+src-tauri/gen
+src-tauri/target
+package-lock.json
+test-results
+dist
+node_modules
+.tools

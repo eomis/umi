@@ -1,0 +1,43 @@
+:root {
+  --ink: #222;
+  --secondary: #505050;
+  --muted: #646464;
+  --faint: #6e6e6e;
+  --icon-muted: #898989;
+  --line: #e8e8e8;
+  --control-line: #dedede;
+  --line-strong: #bcbcbc;
+  --sheet: #fff;
+  --canvas: #fafafa;
+  --rail: #f7f7f7;
+  --soft: #f5f5f5;
+  --tint: #ededed;
+  --bubble: #ebebeb;
+  --fill: #262626;
+  --on-fill: #fff;
+  --fill-hover: #404040;
+  --signal: #ffa565;
+  --danger: #a63e32;
+  --control-radius: 12px;
+  --focus: #666;
+  --focus-ring: #20202016;
+  --invalid-ring: #a63e3215;
+  --hover: #2020200b;
+  --shadow-faint: #20202006;
+  --shadow-soft: #2020200a;
+  --shadow: #20202011;
+  --shadow-strong: #20202020;
+  --scrim: #20202040;
+  --colpad: clamp(28px, 3.6vw, 68px);
+  --nav: clamp(220px, 17.6vw, 266px);
+  --width: 780px;
+  color: var(--ink);
+  background: var(--sheet);
+  font:
+    15px/1.65 -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

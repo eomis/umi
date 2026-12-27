@@ -1,0 +1,39 @@
+[package]
+name = "umi-desktop"
+version = "0.9.3"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/eomis/umi"
+publish = false
+
+[lib]
+name = "umi"
+path = "src/lib.rs"
+
+[[bin]]
+name = "umi"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sha2 = "0.11"
+tauri = { version = "2", features = [] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ureq = { version = "3", default-features = false, features = ["json", "native-tls-no-default"] }
+
+tempfile = "3"
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
+url = "2"
+schemars = "0.8"
+strsim = "0.11"
+rquickjs = "0.15.0"
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "thin"

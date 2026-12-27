@@ -1,0 +1,146 @@
+//! The user names a worker or opts that worker into routing. A worker sees one task only.
+//! The second provider receives the task, never UMI's chat history or global preferences.
+use crate::{db::Draft, provider::Provider};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Worker {
+    pub(crate) name: String,
+    pub(crate) prompt: String,
+    pub(crate) provider: Provider,
+    pub(crate) enabled: bool,
+    #[serde(default)]
+    pub(crate) automatic: bool,
+    #[serde(default)]
+    pub(crate) resume: bool,
+}
+type Answer = Result<String, String>;
+fn mentioned(text: &str, name: &str) -> bool {
+    let tag = format!("@{name}");
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('>'))
+        .any(|line| {
+            line.match_indices(&tag).any(|(i, _)| {
+                let boundary = |c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-');
+                line[..i].chars().next_back().is_none_or(boundary)
+                    && line[i + tag.len()..].chars().next().is_none_or(boundary)
+            })
+        })
+}
+
+pub fn route(
+    context: &Value,
+    main: Provider,
+    workers: Vec<Worker>,
+    mut call: impl FnMut(Provider, &Value) -> Answer,
+) -> Result<(String, Option<Draft>), String> {
+    let mut request = context.clone();
+    let input = context["input"].as_str().unwrap_or_default();
+    let instruction = input.split("\n\n引用资料《").next().unwrap_or_default();
+    let mut allowed = workers
+        .into_iter()
+        .filter(|w| {
+            w.enabled
+                && !w.name.trim().is_empty()
+                && w.name.chars().count() <= 32
+                && !w.prompt.trim().is_empty()
+                && w.prompt.chars().count() <= 1000
+        })
+        .collect::<Vec<_>>();
+    let named = allowed.iter().any(|w| mentioned(instruction, &w.name));
+    allowed.retain(|w| {
+        if named {
+            mentioned(instruction, &w.name)
+        } else {
+            w.automatic && !instruction.contains('@')
+        }
+    });
+    if crate::db::hesitant(instruction) {
+        allowed.clear()
+    }
+    if named && allowed.len() > 1 {
+        return Err("请一次只指定一位 Agent。".into());
+    }
+    if allowed.len() == 1 {
+        request["nominee"] = json!(allowed[0].name);
+    }
+    if !allowed.is_empty() {
+        request["agents"] = json!(allowed
+            .iter()
+            .map(|w| json!({"name":w.name,"role":w.prompt.chars().take(180).collect::<String>()}))
+            .collect::<Vec<_>>())
+    }
+    let answer = call(main, &request)?;
+    let json: Value = serde_json::from_str(&answer).unwrap_or_default();
+    if json["action"] != "delegate" {
+        return Ok((answer, None));
+    }
+    if !crate::db::valid_delegation(&answer) {
+        return Err("分派请求格式无效，未发送。".into());
+    }
+    let chosen = json["agent"].as_str().unwrap_or_default();
+    if !chosen.is_empty() {
+        allowed.retain(|w| w.name == chosen)
+    }
+    if allowed.len() != 1 {
+        return Err("没有唯一且已授权的 Agent，未发送。".into());
+    }
+    let scope = context["scope"].as_i64();
+    let target = json["task"].as_i64().filter(|id| *id > 0).or(scope);
+    let mut tasks = vec![];
+    if let Some(id) = target {
+        if scope.is_some_and(|key| key != id) {
+            return Err("事项范围已改变。".into());
+        }
+        let t = context["tasks"]
+            .as_array()
+            .and_then(|v| {
+                v.iter()
+                    .find(|t| t["id"] == id && t["archived"] == false && t["status"] != "done")
+            })
+            .ok_or("没有可委派的事项。")?;
+        tasks.push(t);
+    } else if context["mode"] != "chat"
+        || json["title"].as_str().is_none_or(|s| s.trim().is_empty())
+    {
+        return Err("请先确认委派事项。".into());
+    }
+    let worker = allowed.remove(0);
+    let source = format!("{} · {}", worker.name, worker.provider.label());
+    let scoped = json!({"mode":"worker","scope":target,"input":input,"resume":worker.resume,"instructions":worker.prompt,"tasks":tasks,"localTime":context["localTime"]});
+    let output = call(worker.provider, &scoped)?;
+    let data: Value = serde_json::from_str(&output).map_err(|_| "Agent 未返回有效资料。")?;
+    if data["action"] != "none" {
+        return Err("协作 Agent 只能提供文本资料。".into());
+    }
+    let body = data["reply"]
+        .as_str()
+        .ok_or("Agent 未返回正文。")?
+        .to_owned();
+    let title = data["title"]
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or("事项整理")
+        .to_owned();
+    Ok((
+        answer,
+        Some(Draft {
+            title,
+            body,
+            source,
+        }),
+    ))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_user_can_name_worker() {
+        assert!(mentioned("@研究员 帮我分析", "研究员"));
+        assert!(!mentioned("> @研究员 帮我分析\n\n收到", "研究员"));
+        assert!(!mentioned("user@example.com", "example"));
+        assert!(!mentioned("@研究员二号", "研究员"));
+    }
+}
