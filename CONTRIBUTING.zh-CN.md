@@ -49,4 +49,4 @@
 
 浏览器用例失败后，五天内可在对应运行页下载 Playwright 轨迹。解压后运行 `npx playwright show-trace path/to/trace.zip`。例如，用 `npm run test:ui -- recovery.spec.ts -g "日期和时间"` 复现日程表单用例。比较控件位置时，在同一帧测量，检查实际排版要求，避免精确比较小数像素。
 
-如果 macOS 一直没有分配到运行器，可以在 **Actions → Desktop → Run workflow** 选择 Intel 运行器。该结果只覆盖 Intel。CI 禁止使用真实模型账户。PR 里请注明未验证的部分。
+由于 GitHub 托管的 Apple Silicon 运行器多次排队超时，日常 CI 默认使用 Intel Mac。要验证 Apple Silicon，请在 **Actions → Desktop → Run workflow** 选择 `macos-26` 或 `macos-15`。发布前请在实际分发的架构上验证。CI 禁止使用真实模型账户。PR 里请注明未验证的部分。

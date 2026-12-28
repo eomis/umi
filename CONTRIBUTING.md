@@ -35,4 +35,4 @@ Install the test browser once with `npx playwright install chromium`. Run `npm r
 
 For a browser failure, download the failed job’s Playwright artifact within five days. Run `npx playwright show-trace path/to/trace.zip`. Reproduce a single case with `npm run test:ui -- recovery.spec.ts -g "日期和时间"`. Inspect related controls in the same frame. Prefer layout constraints over exact subpixel coordinates.
 
-If a macOS runner was never acquired, use **Actions → Desktop → Run workflow** and select the Intel runner. That result covers Intel only. Never enable paid live model tests in CI. Describe any untested paths in the pull request.
+CI uses an Intel Mac by default because hosted Apple Silicon runners can run out of capacity. To test on Apple Silicon, use **Actions → Desktop → Run workflow** and select `macos-26` or `macos-15`. Before distributing a build, verify it on the intended architecture. Never enable paid live model tests in CI. Describe any untested paths in the pull request.
