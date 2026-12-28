@@ -26,3 +26,6 @@ rustup-init
 .vscode/
 __pycache__/
 coverage/
+
+/release/
+*.p8
