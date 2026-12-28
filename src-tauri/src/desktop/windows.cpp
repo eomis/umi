@@ -4,11 +4,12 @@
 #include <string>
 #include <windows.h>
 #include <commctrl.h>
+#include <shobjidl.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Notifications.h>
 
-using namespace winrt::Windows::UI::Notifications;
+namespace notifications = winrt::Windows::UI::Notifications;
 extern "C" void umi_activate(int64_t id, int64_t due);
 
 static constexpr int key = 0x554D;
@@ -42,8 +43,8 @@ extern "C" bool umi_shortcut(void *handle, bool enabled) {
 }
 
 // Use the AppUserModelID of the Start menu shortcut created by Tauri's NSIS installer.
-static ToastNotifier notifier() {
-    return ToastNotificationManager::CreateToastNotifier(L"app.umi.desktop");
+static notifications::ToastNotifier notifier() {
+    return notifications::ToastNotificationManager::CreateToastNotifier(L"app.umi.desktop");
 }
 
 struct Apartment {
@@ -54,7 +55,7 @@ struct Apartment {
 extern "C" bool umi_permission(bool) noexcept {
     try {
         Apartment apartment;
-        return notifier().Setting() == NotificationSetting::Enabled;
+        return notifier().Setting() == notifications::NotificationSetting::Enabled;
     } catch (...) { return false; }
 }
 
@@ -63,13 +64,13 @@ extern "C" bool umi_notify(int64_t id, int64_t due, bool chinese) noexcept {
         // Retain the apartment for subsequent toast callbacks on the reminder thread.
         thread_local Apartment apartment;
         auto service = notifier();
-        if (service.Setting() != NotificationSetting::Enabled) return false;
+        if (service.Setting() != notifications::NotificationSetting::Enabled) return false;
         const wchar_t *body = id ? (chinese ? L"有一条提醒到期了。" : L"A reminder is due.")
                                  : (chinese ? L"多条提醒已到期，打开查看。" : L"Several reminders are due.");
         winrt::Windows::Data::Xml::Dom::XmlDocument xml;
         xml.LoadXml(std::wstring(L"<toast><visual><binding template='ToastGeneric'>"
                                  L"<text>umi</text><text>") + body + L"</text></binding></visual></toast>");
-        ToastNotification toast(xml);
+        notifications::ToastNotification toast(xml);
         toast.Activated([id, due](auto const &, auto const &) { umi_activate(id, due); });
         toast.Failed([due](auto const &, auto const &) { umi_activate(-2, due); });
         service.Show(toast);
@@ -77,11 +78,9 @@ extern "C" bool umi_notify(int64_t id, int64_t due, bool chinese) noexcept {
     } catch (...) { return false; }
 }
 
-#include <shobjidl.h>
-
 extern "C" int32_t umi_choose_folder(void *owner, uint16_t *out, size_t capacity) noexcept {
     winrt::com_ptr<IFileOpenDialog> picker;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+    if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(picker.put())))) return -1;
     FILEOPENDIALOGOPTIONS flags;
     if (FAILED(picker->GetOptions(&flags)) ||
