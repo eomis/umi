@@ -452,7 +452,7 @@ fn publish(tx: &Connection, id: i64, attempt: i64, accept: bool) -> Result<()> {
         params![task, doc.title, doc.body],
     )?;
     let document = tx.last_insert_rowid();
-    let author = if name.is_empty() { "UMI" } else { &name };
+    let author = if name.is_empty() { "umi" } else { &name };
     tx.execute("INSERT INTO receipts(comment,task,document,source,elapsed,outcome,revision) VALUES(?,?,?,?,?,'生成事项资料',0)",params![input,task,document,format!("{author} · {}",doc.source),doc.elapsed])?;
     tx.execute(
         "INSERT INTO comments(role,task,body,receipt) VALUES('assistant',?,?,?)",

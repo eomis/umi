@@ -1,4 +1,4 @@
-import { tr } from './i18n'
+import { locale, tr } from './i18n'
 import type { Provider, Worker } from './domain'
 import { matches } from './providers'
 
@@ -35,7 +35,7 @@ export function grantsForSave(grants: Grants, names: string): Grants {
 export function skillAgents(sources: Provider[], workers: Worker[]) {
   const local = sources.filter((s) => s.type === 'ollama')
   return [
-    ...local.map((s) => ({ agent: 'UMI', model: s.model, role: '' })),
+    ...local.map((s) => ({ agent: 'umi', model: s.model, role: '' })),
     ...workers.flatMap((w) =>
       w.enabled && w.provider.type === 'ollama' && local.some((s) => matches(s, w.provider))
         ? [{ agent: w.name, model: w.provider.model, role: w.prompt }]
@@ -43,9 +43,32 @@ export function skillAgents(sources: Provider[], workers: Worker[]) {
     ),
   ]
 }
+export interface FileProposal {
+  path: string
+  body: string
+  source: number
+}
+export interface CreatedFile {
+  kind: 'create'
+  name: string
+  path: string
+  run: number
+  comment: number | null
+}
+export function createAction({
+  path,
+  body,
+  source,
+}: Omit<FileProposal, 'source'> & { source?: number }): ToolAction {
+  return { kind: 'create', path, body, source, language: locale.value === 'zh-CN' ? 'zh-CN' : 'en' }
+}
+export function grantCreate(current: Grants, root: string): Grants {
+  // A proposal cannot silently move existing read or command access.
+  return { ...current, allow: [...current.allow], root: current.root || root.trim(), create: true }
+}
 export type ToolAction =
   | { kind: 'read' | 'count'; path: string }
-  | { kind: 'create'; path: string; body: string }
+  | { kind: 'create'; path: string; body: string; source?: number; language: 'zh-CN' | 'en' }
   | { kind: 'skill'; path: string; model: string; agent: string; role: string; input: string }
   | { kind: 'list' }
   | { kind: 'call'; name: string; arguments: unknown }
@@ -56,6 +79,7 @@ export interface Preview {
   kind: ToolKind
   target: string
   details: string
+  source?: number | null
 }
 export interface ToolRun {
   id: number
@@ -79,7 +103,7 @@ export type ToolResponse<C extends ToolCommand> = {
   configure: Policy
   history: ToolRun[]
   preview: Preview
-  approve: string
+  approve: string | CreatedFile
   cancel: null
 }[C['kind']]
 export const toolLabels = {
@@ -99,6 +123,8 @@ export const runLabels = {
   succeeded: 'toolSucceeded',
 } as const
 const errors = {
+  receiptMissing: 'toolReceiptMissing',
+  stopped: 'toolStopped',
   disabled: 'toolDisabled',
   invalid: 'toolInvalid',
   folder: 'toolFolderError',

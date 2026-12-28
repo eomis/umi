@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import {
   empty,
   type Action,
+  type ImportSummary,
   type JobCommand,
   type Provider,
   type Tool,
@@ -122,6 +123,10 @@ export function useWorkspace() {
       }
     }
   }
+  function change(
+    action: Extract<Action, { kind: 'importCalendar' }>,
+  ): Promise<ImportSummary | undefined>
+  function change(action: Exclude<Action, { kind: 'importCalendar' }>): Promise<number | undefined>
   async function change(action: Action) {
     if (writing.value || !ready.value) return
     writing.value = true

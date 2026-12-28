@@ -30,14 +30,14 @@ function ico(layers) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'umi-artwork-'))
-const iconset = join(dir, 'UMI.iconset')
+const iconset = join(dir, 'umi.iconset')
 const filename = (size) => `icon_${size}x${size}.png`
 try {
   // Larger eye apertures preserve the two dots in browser tabs and OS menus.
   const tile = readFileSync('public/umi.svg', 'utf8')
   const compact = readFileSync('public/umi-mark-compact.svg', 'utf8')
   const face = compact.match(/<path [^>]+\/>/)?.[0]
-  if (!face || !tile.includes('<rect ')) throw new Error('Missing UMI artwork')
+  if (!face || !tile.includes('<rect ')) throw new Error('Missing umi artwork')
   const small = tile.replace(/<path [^>]+\/>/, face)
   writeFileSync('public/umi-compact.svg', small)
   writeFileSync(

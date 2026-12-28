@@ -129,3 +129,45 @@ it('rejects unknown fields before overwriting current keys', async () => {
   expect(storage.getItem('umi.provider')).toBe('local connection')
   expect(api.commit).not.toHaveBeenCalled()
 })
+
+it('moves saved WebView settings both ways without copying local access or losing edits on rollback', async () => {
+  const a = setup()
+  const b = setup()
+  a.storage.setItem('umi.language', 'en')
+  a.storage.setItem('umi.layout', '"board"')
+  a.storage.setItem('umi.quote.2', '"引用"')
+  b.storage.setItem('umi.provider', 'B connection')
+  b.storage.setItem('umi.agents', 'B configuration')
+  b.storage.setItem('umi.draft.9', 'B original')
+  b.storage.setItem('umi.toolGrants', 'B only')
+  function select(from: Storage, target: ReturnType<typeof setup>) {
+    const original = target.api.prepare
+    const snapshot = collect(from)
+    target.api.prepare = async (token, current) => ({
+      ...(await original(token, current)),
+      preferences: snapshot,
+    })
+  }
+  select(a.storage, b)
+  await restore(b.api, b.storage, 'from-a')
+  expect(collect(b.storage)).toEqual(collect(a.storage))
+  expect(b.storage.getItem('umi.provider')).toBe('B connection')
+  expect(b.storage.getItem('umi.agents')).toBe('B configuration')
+  b.storage.setItem('umi.language', 'zh-CN')
+  b.storage.setItem('umi.draft.2', 'B draft')
+  a.storage.setItem('umi.chat', 'A before return')
+  const originalA = collect(a.storage)
+  select(b.storage, a)
+  const commit = a.api.commit
+  a.api.commit = async () => {
+    throw 'changed'
+  }
+  await expect(restore(a.api, a.storage, 'from-b')).rejects.toBe('changed')
+  expect(collect(a.storage)).toEqual(originalA)
+  a.api.commit = commit
+  await restore(a.api, a.storage, 'from-b-retry')
+  expect(collect(a.storage)).toEqual(collect(b.storage))
+  expect(a.storage.getItem('umi.provider')).toBe('local connection')
+  expect(a.storage.getItem('umi.agents')).toBe('private configuration')
+  expect(a.storage.getItem('umi.toolGrants')).toBeNull()
+})

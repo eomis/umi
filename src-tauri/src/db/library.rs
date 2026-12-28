@@ -8,11 +8,12 @@ pub struct Event {
     time: String,
 }
 
-pub(super) fn import(tx: &Connection, events: Vec<Event>) -> Result<i64> {
+pub(super) fn import(tx: &Connection, events: Vec<Event>) -> Result<WriteResult> {
     if events.is_empty() || events.len() > 1000 {
         return Err(Error::Invalid);
     }
     let mut count = 0;
+    let mut first = None;
     for e in events {
         let uid = validate(&e.uid, 512)?;
         let title = validate(&e.title, 180)?;
@@ -27,15 +28,19 @@ pub(super) fn import(tx: &Connection, events: Vec<Event>) -> Result<i64> {
         {
             return Err(Error::Invalid);
         }
-        count += tx.execute(
+        let added = tx.execute(
             "INSERT INTO dates(title,day,time,kind,uid)
              SELECT ?1,?2,?3,'日程',?4
              WHERE NOT EXISTS(SELECT 1 FROM dates WHERE title=?1 AND day=?2 AND time=?3)
              ON CONFLICT(uid) DO NOTHING",
             params![title, e.day, e.time, uid],
-        )? as i64;
+        )?;
+        if added == 1 {
+            first.get_or_insert(e.day);
+            count += 1;
+        }
     }
-    Ok(count)
+    Ok(WriteResult::Calendar { count, first })
 }
 pub(super) fn validate_image(image: &str) -> Result<()> {
     let (mime, content) = image.split_once(',').ok_or(Error::Invalid)?;
@@ -96,7 +101,27 @@ fn atomic_import_and_attachment() {
             expected
         );
     }
-    let stored = db.read().unwrap().dates.pop().unwrap();
+    for (count, first) in [(2, Some("2029-03-01")), (0, None)] {
+        let result = db
+            .write(
+                Action::ImportCalendar {
+                    events: vec![
+                        event("a", "2029-02-01"),
+                        event("b", "2028-01-01"),
+                        event("b", "2029-03-01"),
+                        event("c", "2029-03-01"),
+                        event("d", "2029-04-01"),
+                    ],
+                },
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::json!({"count": count,"first":first})
+        );
+    }
+    let stored = db.read().unwrap().dates.remove(0);
     assert_eq!(stored.uid.as_deref(), Some("a"));
     db.apply(Action::Date {
         id: Some(stored.id),

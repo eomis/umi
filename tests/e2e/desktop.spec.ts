@@ -8,7 +8,7 @@ test('对话不提供新建或工作区切换，顶栏头像居中并保留侧�
       await page.screenshot({ animations: 'disabled', path: '.tools/' + name + '.png' })
   }
   await expect(page.locator('#nav.narrow')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'UMI' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'umi' })).toBeVisible()
   await expect(page.locator('#top .fold,#top .date-link')).toHaveCount(0)
   const center = async () =>
     page.locator('#top').evaluate((el) => {
@@ -45,7 +45,7 @@ test('对话不提供新建或工作区切换，顶栏头像居中并保留侧�
   await expect(page.locator('#desk')).toBeVisible()
   const author = page.locator('#desk .by .umi-mark').first()
   await expect(author).toHaveAttribute('src', '/umi-mark.svg')
-  await expect(author).toHaveAccessibleName('UMI')
+  await expect(author).toHaveAccessibleName('umi')
   await author.evaluate((img: HTMLImageElement) => img.decode())
   await save('item')
   await page.keyboard.press('Escape')
@@ -73,7 +73,7 @@ test('对话不提供新建或工作区切换，顶栏头像居中并保留侧�
 })
 test('CodeBuddy 可独立选择，重载保留选择', async ({ page }) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.locator('.setting').filter({ hasText: 'CodeBuddy CLI' }).getByText('用于 UMI').click()
+  await page.locator('.setting').filter({ hasText: 'CodeBuddy CLI' }).getByText('用于 umi').click()
   await expect(page.locator('#chatbox')).toBeVisible()
   await expect(page.getByText('CodeBuddy CLI', { exact: true })).toHaveCount(0)
   await expect
@@ -89,7 +89,7 @@ test('CodeBuddy 可独立选择，重载保留选择', async ({ page }) => {
 
 test('Claude Code 可独立选择，重载保留选择', async ({ page }) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.locator('.setting').filter({ hasText: 'Claude Code' }).getByText('用于 UMI').click()
+  await page.locator('.setting').filter({ hasText: 'Claude Code' }).getByText('用于 umi').click()
   await expect(page.locator('#chatbox')).toBeVisible()
   await expect(page.getByText('Claude Code', { exact: true })).toHaveCount(0)
   await expect

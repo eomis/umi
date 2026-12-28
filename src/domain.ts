@@ -30,6 +30,7 @@ export interface Task extends Fields {
   description: string
   parent: number | null
   archived: boolean
+  followupPaused?: boolean
 }
 export interface Worker {
   automatic?: boolean
@@ -39,7 +40,22 @@ export interface Worker {
   enabled: boolean
   provider: Provider
 }
+export interface ReviewItem {
+  id: number
+  revision: number
+  title: string
+  next: string
+  reason: 'overdue' | 'date' | 'pinned' | 'recent'
+  date: Pick<CalendarEntry, 'id' | 'kind' | 'day' | 'time'> | null
+}
+export interface Overview {
+  pending: number
+  active: number
+  overdue: number
+  items: ReviewItem[]
+}
 export interface Run {
+  overview?: Overview
   date?: number | null
   document?: number | null
   source: string
@@ -67,6 +83,8 @@ export interface Message {
   body: string
   created: number
 }
+export type CalendarItem = { uid: string; day: string; time: string; title: string }
+export type ImportSummary = { count: number; first: string | null }
 export interface CalendarEntry {
   uid?: string | null
   acknowledged?: boolean
@@ -159,6 +177,7 @@ export type JobCommand =
     }
   | { kind: 'accept' | 'retry' | 'cancel'; id: number; attempt: number }
 export interface Workspace {
+  review?: Overview & { order: number[]; validThrough?: string | null }
   jobs?: Job[]
   learning: boolean
   patterns: Pattern[]
@@ -195,6 +214,7 @@ export type Action =
       description?: string
       archived?: boolean
     })
+  | { kind: 'followup'; id: number; revision: number; paused: boolean }
   | { kind: 'comment'; id: number; revision: number; body: string }
   | { kind: 'note'; body: string; task?: number }
   | { kind: 'undo'; id: number }
@@ -208,7 +228,7 @@ export type Action =
       category: string
       task: number | null
     }
-  | { kind: 'importCalendar'; events: { uid: string; day: string; time: string; title: string }[] }
+  | { kind: 'importCalendar'; events: CalendarItem[] }
   | {
       kind: 'document'
       image?: string
@@ -243,7 +263,7 @@ export const empty = (): Workspace => ({
   patterns: [],
 })
 const taskPrefix = 'U'
-// Only search accepts the original 0.6 prefix. Display always uses UMI.
+// Only search accepts the original 0.6 prefix. Display always uses umi.
 const searchablePrefixes = [taskPrefix, 'M']
 export const taskNumber = (id: number) => taskPrefix + '-' + String(id).padStart(3, '0')
 export function findTasks(ws: Workspace, query: string) {

@@ -6,11 +6,11 @@
 
 首批目标是 macOS 和 Windows，优先控制安装体积、启动依赖和故障恢复成本。采用 Tauri 2、Rust、SQLite、Vue 3 与 TypeScript。macOS 使用 WKWebView，Windows 使用 WebView2。可以复用同一套界面和交互，也需要在两套渲染引擎上分别测试。详见 [Tauri WebView 说明](https://v2.tauri.app/reference/webview-versions/)。
 
-暂不引入 Electron、额外的 Node 服务、远端业务数据库或常驻的外部自动化框架。Node.js 用于构建与测试。Codex、Ollama 等是用户可选的对话来源，工作区所有权留在 UMI。
+暂不引入 Electron、额外的 Node 服务、远端业务数据库或常驻的外部自动化框架。Node.js 用于构建与测试。Codex、Ollama 等是用户可选的对话来源，工作区所有权留在 umi。
 
 ## 运行边界
 
-处理流程与恢复语义见 [UMI 的运行与恢复设计](recovery.zh-CN.md)。自版本 3 起由桌面进程持有数据目录锁。只有在提醒面板可见且有请求运行时，界面才会单独刷新未完成请求。
+处理流程与恢复语义见 [umi 的运行与恢复设计](recovery.zh-CN.md)。自版本 3 起由桌面进程持有数据目录锁。只有在提醒面板可见且有请求运行时，界面才会单独刷新未完成请求。
 
 ```text
 Vue 组件 → useWorkspace → desktop → Tauri IPC
@@ -51,7 +51,7 @@ Vue 组件 → useWorkspace → desktop → Tauri IPC
 
 ## 长对话
 
-0.9.1 从 [Pi 的会话压缩](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md) 借鉴输出预留和按回合选取近期内容，从 [Hermes 的上下文压缩器](https://github.com/NousResearch/hermes-agent/blob/main/agent/context_compressor.py) 借鉴对近期对话的保护，从 [OpenClaw](https://docs.openclaw.ai/concepts/compaction) 借鉴将原文查找与长期记忆分开。UMI 的 Pi worker 每次只负责一次决策，历史在 SQLite 中，由 Rust 在发给各个提供方前组装。当前不额外请求模型生成摘要。
+0.9.1 从 [Pi 的会话压缩](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md) 借鉴输出预留和按回合选取近期内容，从 [Hermes 的上下文压缩器](https://github.com/NousResearch/hermes-agent/blob/main/agent/context_compressor.py) 借鉴对近期对话的保护，从 [OpenClaw](https://docs.openclaw.ai/concepts/compaction) 借鉴将原文查找与长期记忆分开。umi 的 Pi worker 每次只负责一次决策，历史在 SQLite 中，由 Rust 在发给各个提供方前组装。当前不额外请求模型生成摘要。
 
 - 构建时从锁定版本的 Pi AI 提取 OpenAI、Codex 和 Anthropic 目录。仅对明确指定且命中的模型使用标称窗口。自定义代理、默认 CLI 和未知来源使用保守回退。模型窗口不代表账号实际可用额度。
 - 暂定预留四分之一用于输出和额外开销，已知模型的输入最多估算 32768 tokens、96 KiB，未知模型回退至估算 12288 tokens、40 KiB。按字符类型估算，另计 JSON 转义、指令与 schema。以上是成本与传输保护参数，未校准所有模型，不能承诺所有请求都能装下。

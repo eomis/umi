@@ -7,8 +7,8 @@ team=${3:?}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for arch in arm64 x86_64; do
-  file="$dir/UMI-$version-macos-$arch.zip"
-  # Only a self-contained UMI.app and its ditto metadata are expected.
+  file="$dir/umi-$version-macos-$arch.zip"
+  # Only a self-contained umi.app and its ditto metadata are expected.
   python3 -I - "$file" <<'PY'
 import stat, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -18,7 +18,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     seen = set()
     for e in entries:
         path = e.filename.rstrip("/")
-        if (path.split("/")[0] not in ("UMI.app", "__MACOSX")
+        if (path.split("/")[0] not in ("umi.app", "__MACOSX")
                 or "\\" in path or set(path.split("/")) & {"..", ".", ""}
                 or path.casefold() in seen or e.flag_bits & 1
                 or stat.S_IFMT(e.external_attr >> 16) not in (0, stat.S_IFREG, stat.S_IFDIR)):
@@ -26,7 +26,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         seen.add(path.casefold())
 PY
   ditto -x -k "$file" "$tmp/$arch"
-  app="$tmp/$arch/UMI.app"
+  app="$tmp/$arch/umi.app"
   test -z "$(find "$tmp/$arch" -type l -print -quit)"
   test -x "$app/Contents/MacOS/umi"
   test "$(lipo -archs "$app/Contents/MacOS/umi")" = "$arch"

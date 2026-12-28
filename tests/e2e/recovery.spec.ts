@@ -73,7 +73,7 @@ test('最小窗口内服务地址报错可见，日期和时间控件并排', as
   if (process.env.UMI_SHOTS)
     await page.screenshot({ animations: 'disabled', path: '.tools/service.png' })
   await page.getByRole('button', { name: '取消' }).click()
-  await page.getByLabel('返回 UMI').click()
+  await page.getByLabel('返回 umi').click()
   await page.locator('[data-nav=agenda]').click()
   await page.getByRole('button', { name: '新建日程' }).click()
   const date = page.locator('input[type=date]')

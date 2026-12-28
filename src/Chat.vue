@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, shortDay, weekday, systemReply } from './i18n'
+import { tr, weekday, systemReply } from './i18n'
 import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import {
   ChevronRight,
@@ -20,7 +20,8 @@ import {
   PanelsTopLeft,
   CalendarDays,
 } from '@lucide/vue'
-import { linkMessages, rankForReview } from './focus'
+import { linkMessages, reviewDay, reviewTasks, sameOverview } from './focus'
+import ReviewCards from './ReviewCards.vue'
 import { workspace } from './workspace'
 import {
   states,
@@ -34,7 +35,8 @@ import { saved, example, showExample } from './prefs'
 import UmiMark from './ui/UmiMark.vue'
 import Dialog from './ui/Dialog.vue'
 import StatusMark from './ui/StatusMark.vue'
-const { data, source, ask, change, disconnected, writing, thinking, error, activity } = workspace()
+const { data, load, source, ask, change, disconnected, writing, thinking, error, activity } =
+  workspace()
 const props = defineProps<{ mine: Task[] }>()
 const emit = defineEmits<{
   create: [message: Message]
@@ -72,31 +74,35 @@ onBeforeUnmount(() => {
   window.clearInterval(timer)
   window.removeEventListener('focus', syncClock)
 })
-const tasks = computed(() =>
-  rankForReview(props.mine, data.value.dates, start.value, now.value.toTimeString().slice(0, 5)),
+const tasks = computed(() => reviewTasks(props.mine, data.value.review?.order))
+const digest = computed(() => latest.value?.run?.overview)
+// Refresh the host order only at the next time boundary it supplied.
+const expired = computed(() => {
+  const until = data.value.review?.validThrough
+  return !!until && start.value + 'T' + now.value.toTimeString().slice(0, 5) > until
+})
+watch(
+  expired,
+  (stale) => {
+    if (stale && !example && !writing.value) void load()
+  },
+  { immediate: true },
 )
-function dateText(d: CalendarEntry, overdue: boolean) {
-  const day = d.day === start.value ? tr('today') : shortDay(new Date(d.day + 'T12:00'))
-  return (
-    (overdue ? tr('focusOverdue') + ' · ' : '') +
-    day +
-    ' ' +
-    d.time +
-    (d.kind === '截止' && !overdue ? tr('due') : '')
+const currentDigest = computed(() => {
+  const saved = digest.value
+  if (
+    !saved ||
+    !latest.value ||
+    expired.value ||
+    dayKey(new Date(latest.value.created * 1000)) !== start.value
   )
-}
-const active = computed(() => data.value.tasks.filter((t) => !t.archived && t.status === 'active'))
-const digest = computed(
-  () =>
-    latest.value?.role === 'assistant' &&
-    !latest.value.task &&
-    !!tasks.value.length &&
-    (example || latest.value.run?.outcome === '待办概览'),
-)
+    return false
+  return sameOverview(saved, data.value.review)
+})
 const clock = (s: number) => new Date(s * 1000).toTimeString().slice(0, 5)
 function day(s?: number) {
   const d = s ? new Date(s * 1000) : new Date()
-  return shortDay(d) + ' · ' + weekday(d)
+  return reviewDay(d, start.value) + ' · ' + weekday(d)
 }
 function bottom() {
   void nextTick(() => {
@@ -133,7 +139,7 @@ let copyTimer: ReturnType<typeof setTimeout>
 onBeforeUnmount(() => clearTimeout(copyTimer))
 function parts(m: Message) {
   const match =
-    m.role === 'user' && /\n\n引用资料《消息 #(\d+) · (UMI|我)》\n([\s\S]+)$/.exec(m.body)
+    m.role === 'user' && /\n\n引用资料《消息 #(\d+) · (umi|我)》\n([\s\S]+)$/i.exec(m.body)
   return match
     ? { body: m.body.slice(0, match.index), id: Number(match[1]), from: match[2], quote: match[3] }
     : { body: m.body, id: 0 }
@@ -184,7 +190,7 @@ async function send() {
     ? '\n\n引用资料《消息 #' +
       q.id +
       ' · ' +
-      (q.role === 'user' ? '我' : 'UMI') +
+      (q.role === 'user' ? '我' : 'umi') +
       '》\n' +
       parts(q).body
     : ''
@@ -240,22 +246,12 @@ defineExpose({ origin, compose: () => input.value?.focus() })
             <div class="author">
               {{ tr('needsMyInput') }}<time>{{ mine.length }} {{ tr('items') }}</time>
             </div>
-            <div class="requests">
-              <button
-                v-for="{ t, date, overdue } in tasks.slice(0, 3)"
-                :key="t.id"
-                class="askLine"
-                @click="emit('open', t.id)"
-              >
-                <CircleDot class="i" :size="16" /><span class="grow"
-                  ><b>{{ t.properties?.下一步 || t.title }}</b
-                  ><small>{{ t.properties?.下一步 ? t.title : t.description }}</small></span
-                ><span class="at" v-if="date" :class="{ today: overdue || date.day === start }">{{
-                  dateText(date, overdue)
-                }}</span
-                ><ChevronRight class="i" :size="15" />
-              </button>
-            </div>
+            <ReviewCards
+              v-if="data.review"
+              :items="data.review.items"
+              :today="start"
+              @open="emit('open', $event)"
+            />
           </div>
         </article>
         <div v-else>
@@ -286,9 +282,17 @@ defineExpose({ origin, compose: () => input.value?.focus() })
         >
           <div :class="{ grow: m.role === 'assistant' }">
             <button v-if="parts(m).id" class="quote-history" @click="origin(parts(m).id)">
-              <Reply :size="13" /><b>{{ parts(m).from === 'UMI' ? 'UMI' : tr('me') }}</b
+              <Reply :size="13" /><b>{{
+                parts(m).from?.toLowerCase() === 'umi' ? 'umi' : tr('me')
+              }}</b
               ><span class="ell">{{ parts(m).quote }}</span>
             </button>
+            <small
+              v-if="m.run?.outcome === '待办概览' && (m !== latest || !currentDigest)"
+              class="overview-history"
+            >
+              {{ tr('overviewHistory') }} · {{ clock(m.created) }}
+            </small>
             <p :title="clock(m.created)">
               {{ m.role === 'assistant' && m.run ? systemReply(m.body) : parts(m).body }}
             </p>
@@ -320,29 +324,27 @@ defineExpose({ origin, compose: () => input.value?.focus() })
                 <RotateCcw :size="13" />{{ tr('undo') }}
               </button>
             </div>
+            <ReviewCards
+              v-if="m.run?.overview"
+              :items="m.run.overview.items"
+              :today="start"
+              :historical="m !== latest || !currentDigest"
+              @open="emit('open', $event)"
+            >
+              <button
+                v-if="m === latest && currentDigest && tasks.length > 3"
+                class="quiet"
+                @click="choose('mine')"
+              >
+                {{ tr('viewAll') }} {{ tasks.length }} {{ tr('items') }}
+              </button>
+            </ReviewCards>
             <template v-if="digest && m === latest">
-              <div class="requests">
-                <button
-                  class="askLine"
-                  v-for="{ t, date, overdue } in tasks.slice(0, 3)"
-                  :key="t.id"
-                  @click="emit('open', t.id)"
-                >
-                  <CircleDot class="i" :size="16" /><span class="grow"
-                    ><b>{{ t.properties?.下一步 || t.title }}</b
-                    ><small>{{ t.properties?.下一步 ? t.title : t.description }}</small></span
-                  ><span class="at" v-if="date" :class="{ today: overdue || date.day === start }">{{
-                    dateText(date, overdue)
-                  }}</span
-                  ><ChevronRight class="i" :size="15" />
-                </button>
-                <button v-if="tasks.length > 3" class="quiet" @click="choose('mine')">
-                  {{ tr('viewAll') }} {{ tasks.length }} {{ tr('items') }}
-                </button>
-              </div>
+              <button v-if="!currentDigest && tasks.length" class="checkIn" @click="choose('mine')">
+                <CircleDot :size="16" /> {{ tr('viewCurrentTasks') }} · {{ tasks.length }}
+              </button>
               <button class="checkIn" @click="emit('board')">
-                <Activity :size="16" />{{ active.length }} {{ tr('inProgress')
-                }}<ChevronRight :size="14" />
+                <Activity :size="16" />{{ tr('board') }}<ChevronRight :size="14" />
               </button>
               <button
                 v-if="data.dates.some((d) => d.day === start)"
@@ -412,7 +414,7 @@ defineExpose({ origin, compose: () => input.value?.focus() })
       </button>
       <form id="chatbox" @submit.prevent="send">
         <div class="line quote" v-if="quoted">
-          <Reply :size="15" /><b>{{ quoted.role === 'user' ? tr('me') : 'UMI' }}</b
+          <Reply :size="15" /><b>{{ quoted.role === 'user' ? tr('me') : 'umi' }}</b
           ><span class="ell">{{ parts(quoted).body }}</span>
           <button
             type="button"
@@ -523,7 +525,7 @@ defineExpose({ origin, compose: () => input.value?.focus() })
       >
       <template v-else>
         <button
-          v-for="t in (picker === 'mine' ? tasks.map(({ t }) => t) : data.tasks).filter(
+          v-for="t in (picker === 'mine' ? tasks : data.tasks).filter(
             (t) => !t.archived && t.title.includes(query),
           )"
           :key="t.id"
@@ -543,6 +545,12 @@ defineExpose({ origin, compose: () => input.value?.focus() })
   </Dialog>
 </template>
 <style scoped>
+.overview-history {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .first-note {
   text-align: center;
   color: var(--muted);

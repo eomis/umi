@@ -34,14 +34,14 @@ npm run release
 
 尚未配置证书时，原样分发 Desktop 的**未签名**安装包。SmartScreen 可能提示风险。NSIS 安装配置禁止降级。
 
-需要强制签名时，在仓库变量 `UMI_WINDOWS_CERT_SHA256` 中填写可信签名证书的 SHA-256 指纹，共 64 个十六进制字符。在可信 Windows 工作站从指定的 Desktop 运行下载 `UMI-setup.exe`，使用 Windows SDK、已安装的代码签名证书和可信时间戳服务。私钥留在工作站或硬件令牌中。
+需要强制签名时，在仓库变量 `UMI_WINDOWS_CERT_SHA256` 中填写可信签名证书的 SHA-256 指纹，共 64 个十六进制字符。在可信 Windows 工作站从指定的 Desktop 运行下载 `umi-setup.exe`，使用 Windows SDK、已安装的代码签名证书和可信时间戳服务。私钥留在工作站或硬件令牌中。
 
 ```powershell
-signtool sign /sha1 $env:CERT_THUMBPRINT /fd SHA256 /tr $env:TIMESTAMP_URL /td SHA256 UMI-setup.exe
-signtool verify /pa /v UMI-setup.exe
+signtool sign /sha1 $env:CERT_THUMBPRINT /fd SHA256 /tr $env:TIMESTAMP_URL /td SHA256 umi-setup.exe
+signtool verify /pa /v umi-setup.exe
 ```
 
-仅把已签名的安装包传到 Mac，执行 `npm run release -- --windows-signed /path/to/UMI-setup.exe`。[PE 文件比对](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)只允许签名所需的差异。CI 要求 [Authenticode 签名有效](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)、证书指纹匹配且有时间戳。配置指纹后禁止回退为未签名包。
+仅把已签名的安装包传到 Mac，执行 `npm run release -- --windows-signed /path/to/umi-setup.exe`。[PE 文件比对](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)只允许签名所需的差异。CI 要求 [Authenticode 签名有效](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)、证书指纹匹配且有时间戳。配置指纹后禁止回退为未签名包。
 
 ## 恢复与升级
 

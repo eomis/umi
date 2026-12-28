@@ -286,7 +286,7 @@ fn live_umi_flow() {
         )
         .unwrap()
     };
-    ask("请帮我新建并跟进「春季试用」，目前由 UMI 负责推进。下一步是收集反馈，明天下午三点提醒我核对。");
+    ask("请帮我新建并跟进「春季试用」，目前由 umi 负责推进。下一步是收集反馈，明天下午三点提醒我核对。");
     let data = db.read().unwrap();
     assert_eq!(data.tasks.len(), 1);
     assert_eq!(data.tasks[0].status, "active");
@@ -554,4 +554,48 @@ fn scoped_chat_cannot_pull_global_history() {
         Ok(agent::empty_reply())
     })
     .unwrap();
+}
+#[test]
+fn comment_file_draft_is_only_a_scoped_document() {
+    for (body, title, target, expected) in [
+        (
+            "请把这次讨论整理成 Markdown 文档，保存到目录",
+            "notes.md",
+            1,
+            true,
+        ),
+        ("please save notes.md", "notes.md", 0, true),
+        ("不要保存文件", "notes.md", 1, false),
+        ("先看看", "notes.md", 1, false),
+        ("请保存文件", "notes.md", 2, false),
+        ("请保存文件", "../other.md", 1, false),
+        ("请保存文件", "notes.exe", 1, false),
+    ] {
+        let db = local();
+        let id = task(&db, "整理记录");
+        task(&db, "另一个事项");
+        let c = apply(
+            &db,
+            json!({"kind":"comment","id":id,"body":body,"revision":1}),
+        );
+        let run=db.run(Input::Comment{task:id,id:c}, |_| Ok(json!({"action":"prepare_file","title":title,"task":target,"description":"record\n","day":"2030-01-01","time":"09:00","memory":"","reply":"Already written"}).to_string()));
+        let w = db.read().unwrap();
+        assert!(w.dates.is_empty());
+        assert_eq!(w.docs.len(), usize::from(expected), "{body}: {run:?}");
+        assert_eq!(
+            db.lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM tool_runs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        if expected {
+            run.unwrap();
+            assert_eq!(w.docs[0].body, "record\n");
+            assert_eq!(w.docs[0].task, Some(id));
+            let comment = w.comments.last().unwrap();
+            assert_eq!(comment.run.as_ref().unwrap().document, Some(w.docs[0].id));
+            assert!(!comment.body.contains("Already written"));
+        }
+    }
 }

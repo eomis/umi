@@ -8,46 +8,65 @@ fn line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn quiet(tx: &Connection, task: i64) -> Result<bool> {
-    let latest = tx
-        .query_row(
-            "SELECT body FROM (
-           SELECT body,created,id FROM comments c WHERE task=?1 AND role='user'
-             AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.input=c.id)
-           UNION ALL SELECT m.body,m.created,m.id FROM messages m
-             LEFT JOIN receipts r ON r.message=m.id
-             WHERE coalesce(m.task,r.task)=?1 AND m.role='user' AND coalesce(r.undone,0)=0
-             AND NOT EXISTS(SELECT 1 FROM retired_sources s WHERE s.message=m.id)
-         ) ORDER BY created DESC,id DESC LIMIT 1",
-            [task],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?;
-    let Some(text) = latest else {
-        return Ok(false);
+mod intent;
+
+// Apply only direct user input, in the transaction that saves it. Scheduled
+// job instructions, model replies and inferred chat context are not commands.
+pub(super) fn record(tx: &Connection, body: &str, scope: Option<i64>, comment: bool) -> Result<()> {
+    let Some((task, paused)) = intent::command(&instruction(body), scope) else {
+        return Ok(());
     };
-    let request = instruction(&text).to_lowercase();
-    Ok([
-        "别打扰",
-        "不要打扰",
-        "不用提醒",
-        "别再提醒",
-        "不要提醒",
-        "不用跟进",
-        "暂停跟进",
-        "不要跟进",
-        "无需跟进",
-        "别再跟进",
-        "stop reminding",
-        "no more reminders",
-        "do not disturb",
-        "stop following up",
-        "don't remind",
-        "do not remind",
-    ]
-    .iter()
-    .any(|term| request.contains(term))
-        && !request.contains(['?', '？']))
+    if comment {
+        // The enclosing comment action already checked and bumped the revision.
+        tx.execute(
+            "UPDATE tasks SET followup_paused=? WHERE id=? AND archived=0",
+            params![paused, task],
+        )?;
+    } else if tx.execute(
+        "UPDATE tasks SET followup_paused=?1,revision=revision+1,updated=unixepoch()
+         WHERE id=?2 AND archived=0 AND followup_paused<>?1",
+        params![paused, task],
+    )? == 1
+    {
+        history(tx, task)?;
+    }
+    Ok(())
+}
+
+// v9 evaluated the latest linked user text at delivery time. Recover explicit
+// commands once, ignoring replies, withdrawn sources and scheduled job text.
+// Never reopen dates already acknowledged by a previous version.
+pub(super) fn migrate_v9(tx: &Connection) -> Result<()> {
+    let mut q = tx.prepare(
+        "SELECT task, body, receipt_task FROM (
+           SELECT task,body,created,id,NULL AS receipt_task FROM comments c WHERE role='user'
+             AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.input=c.id)
+           UNION ALL SELECT m.task,m.body,m.created,m.id,r.task FROM messages m
+             LEFT JOIN receipts r ON r.message=m.id
+             WHERE m.role='user' AND coalesce(r.undone,0)=0
+             AND (m.task IS NOT NULL OR r.task IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM retired_sources s WHERE s.message=m.id)
+         ) ORDER BY created,id",
+    )?;
+    let mut rows = q.query([])?;
+    let mut states = std::collections::HashMap::new();
+    while let Some(row) = rows.next()? {
+        if let Some((id, paused)) =
+            intent::command(&instruction(&row.get::<_, String>(1)?), row.get(0)?)
+        {
+            // Never use a model-selected receipt as the sole scope, or
+            // replay a numbered command against a conflicting receipt.
+            if row.get::<_, Option<i64>>(2)?.is_none_or(|task| task == id) {
+                states.insert(id, paused);
+            }
+        }
+    }
+    for (id, paused) in states {
+        if paused {
+            tx.execute("UPDATE tasks SET followup_paused=1 WHERE id=?", [id])?;
+        }
+    }
+    Ok(())
 }
 
 impl Store {
@@ -65,7 +84,7 @@ impl Store {
             let mut stmt = tx.prepare(
                 "SELECT t.id,t.status,t.properties,t.checklist,json_group_array(d.title ORDER BY d.day,d.time,d.id)
                  FROM dates d JOIN tasks t ON t.id=d.task
-                 WHERE d.kind='跟进' AND d.acknowledged=0 AND t.archived=0 AND t.status!='done'
+                 WHERE d.kind='跟进' AND d.acknowledged=0 AND t.archived=0 AND t.status!='done' AND t.followup_paused=0
                    AND d.day||' '||d.time<=?
                    AND NOT EXISTS (SELECT 1 FROM runs r WHERE (r.lane=t.id OR r.lane=0) AND
                     (r.state IN ('queued','running') OR (r.lane=t.id AND r.state IN ('failed','interrupted'))))
@@ -85,16 +104,13 @@ impl Store {
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         for (task, status, props, steps, titles) in &due {
-            // Acknowledging and publishing (or deliberately staying quiet)
-            // are atomic. A failure must leave the dates available to retry.
+            // The same IMMEDIATE transaction selects active tasks and publishes.
+            // A failed write leaves the dates available to retry.
             tx.execute(
                 "UPDATE dates SET acknowledged=1 WHERE task=? AND acknowledged=0 AND kind='跟进'
                  AND day||' '||time<=?",
                 params![task, cutoff],
             )?;
-            if quiet(&tx, *task)? {
-                continue;
-            }
             let state = match status.as_str() {
                 "waiting" => "等待中",
                 "mine" => "等我处理",
@@ -201,7 +217,7 @@ mod tests {
         assert!(w.comments[0].body.contains("建议确认下一步"));
     }
     #[test]
-    fn quiet_request_consumes_check_in_but_never_a_regular_reminder() {
+    fn pause_preserves_both_dates_until_resumed() {
         let db = setup();
         schedule(&db, 1);
         db.apply(serde_json::from_value(json!({"kind":"date","title":"提醒","category":"提醒","task":1,"day":"2020-01-01","time":"09:00"})).unwrap()).unwrap();
@@ -211,10 +227,24 @@ mod tests {
             body: "不用提醒我了".into(),
         })
         .unwrap();
-        assert_eq!(db.review_due().unwrap(), 1);
+        assert_eq!(db.review_due().unwrap(), 0);
         let w = db.read().unwrap();
+        assert!(w.tasks[0].followup_paused);
         assert_eq!(w.comments.len(), 1);
-        assert!(w.dates.iter().all(|d| d.acknowledged == (d.kind == "跟进")));
+        assert!(w.dates.iter().all(|d| !d.acknowledged));
+        db.apply(Action::Followup {
+            id: 1,
+            revision: 2,
+            paused: false,
+        })
+        .unwrap();
+        assert_eq!(db.review_due().unwrap(), 1);
+        assert!(db
+            .read()
+            .unwrap()
+            .dates
+            .iter()
+            .all(|d| d.acknowledged == (d.kind == "跟进")));
     }
     #[test]
     fn failed_summary_rolls_back_acknowledgement_and_retries_once() {
@@ -232,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn quiet_by_number_uses_the_receipt_when_the_chat_has_no_explicit_task() {
+    fn numbered_chat_pauses_before_any_model_reply() {
         let db = setup();
         schedule(&db, 1);
         let id = db
@@ -241,9 +271,13 @@ mod tests {
                 body: "U-001 不用提醒".into(),
             })
             .unwrap();
+        assert!(db.read().unwrap().tasks[0].followup_paused);
         db.run(Input::Chat(id), |_| Ok(agent::empty_reply()))
             .unwrap();
-        assert_eq!(db.review_due().unwrap(), 1);
+        assert_eq!(db.review_due().unwrap(), 0);
         assert!(db.read().unwrap().comments.is_empty());
     }
 }
+
+#[cfg(test)]
+mod regression;

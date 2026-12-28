@@ -1,12 +1,12 @@
-# UMI
+# umi
 
 English · [简体中文](README.zh-CN.md)
 
-UMI is an open-source desktop assistant for macOS and Windows. It keeps a conversation, the tasks that come out of it, and the work done on each task together on your computer.
+umi is an open-source desktop assistant for macOS and Windows. It keeps a conversation, the tasks that come out of it, and the work done on each task together on your computer.
 
-The app uses Vue and TypeScript for the interface and Tauri, Rust and SQLite for the desktop backend. You can run it without an account. To use the assistant, [connect a model or a local CLI](docs/providers.md). The provider receives the context UMI sends with each request.
+The app uses Vue and TypeScript for the interface and Tauri, Rust and SQLite for the desktop backend. You can run it without an account. To use the assistant, [connect a model or a local CLI](docs/providers.md). The provider receives the context umi sends with each request.
 
-[Download UMI](https://github.com/eomis/umi/releases/latest) · [User guide](docs/guide.md)
+[Download umi](https://github.com/eomis/umi/releases/latest) · [User guide](docs/guide.md)
 
 ## Run from source
 

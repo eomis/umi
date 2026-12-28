@@ -30,9 +30,9 @@ export function hashFile(file) {
 
 export function packages(v) {
   return [
-    `UMI-${v}-macos-arm64.zip`,
-    `UMI-${v}-macos-x86_64.zip`,
-    `UMI-${v}-windows-x86_64-setup.exe`,
+    `umi-${v}-macos-arm64.zip`,
+    `umi-${v}-macos-x86_64.zip`,
+    `umi-${v}-windows-x86_64-setup.exe`,
   ]
 }
 export function manifest(v, windows, hashes) {
@@ -46,7 +46,7 @@ export function manifest(v, windows, hashes) {
     .join('')
   return {
     sums,
-    message: `UMI v${v}\n\nmacOS: notarized\nWindows: ${windows}\n\n${sums}`.trimEnd(),
+    message: `umi v${v}\n\nmacOS: notarized\nWindows: ${windows}\n\n${sums}`.trimEnd(),
   }
 }
 

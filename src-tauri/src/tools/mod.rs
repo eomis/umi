@@ -1,6 +1,8 @@
 //! Task tools have a separate, interactive permission boundary. Neither model replies
 //! nor scheduled work can approve an action. Only one preview is held in this process.
 mod local;
+mod receipt;
+pub(crate) use local::valid_draft;
 mod remote;
 
 use crate::Db;
@@ -85,7 +87,7 @@ impl Grants {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Action {
     Read {
@@ -94,6 +96,9 @@ pub enum Action {
     Create {
         path: String,
         body: String,
+        source: Option<i64>,
+        #[serde(default)]
+        language: receipt::Language,
     },
     Count {
         path: String,
@@ -156,11 +161,20 @@ fn text(value: &str) -> Result<()> {
 }
 
 impl Plan {
+    // Only the live preview contains paths, endpoints, credentials-free model
+    // labels and inputs. A created file gets a basename once the write succeeds.
+    fn history_target(&self) -> &str {
+        match &self.action {
+            Action::Call { name, .. } => name,
+            _ => "",
+        }
+    }
+
     fn prepare(grants: &Grants, action: Action) -> Result<Self> {
         use Action::*;
         let (kind, target, details) = match &action {
             Read { path } if grants.read => ("read", local::target(grants, path)?, String::new()),
-            Create { path, body } if grants.create => {
+            Create { path, body, .. } if grants.create => {
                 text(body)?;
                 ("create", local::target(grants, path)?, body.clone())
             }
@@ -262,7 +276,8 @@ fn current(db: &Connection, task: i64, revision: i64) -> Result<()> {
 
 fn history(db: &Connection, task: i64) -> Result<Value> {
     let mut stmt = db.prepare(
-        "SELECT id,kind,target,state,reason,bytes,digest,updated FROM tool_runs WHERE task=? ORDER BY id DESC LIMIT 30")?;
+        "SELECT id,kind,CASE WHEN target NOT LIKE '%/%' AND instr(target,char(92))=0 THEN target ELSE '' END,
+          state,reason,bytes,digest,updated FROM tool_runs WHERE task=? ORDER BY id DESC LIMIT 30")?;
     let rows = stmt.query_map([task], |r| {
         Ok(json!({
             "id":r.get::<_,i64>(0)?, "kind":r.get::<_,String>(1)?, "target":r.get::<_,String>(2)?,
@@ -317,7 +332,7 @@ impl Tools {
                 if session.revision != revision {
                     return Err(Error::Stale);
                 }
-                self.db.lock()?.execute("UPDATE tool_runs SET state='cancelled',updated=unixepoch() WHERE state IN ('preview','running')", [])?;
+                self.db.lock()?.execute("UPDATE tool_runs SET reason=CASE WHEN state='running' THEN 'stopped' ELSE '' END,state='cancelled',updated=unixepoch() WHERE state IN ('preview','running')", [])?;
                 *session = Session {
                     revision: revision + 1,
                     grants,
@@ -353,13 +368,20 @@ impl Tools {
                 if session.revision != version {
                     return Err(Error::Stale);
                 }
+                if let Action::Create { source, body, .. } = &plan.action {
+                    receipt::source_exists(&tx, task, *source, body)?;
+                }
                 tx.execute("UPDATE tool_runs SET state='cancelled',updated=unixepoch() WHERE state='preview'", [])?;
                 let (id,ticket):(i64,String) = tx.query_row(
                     "INSERT INTO tool_runs(task,revision,policy,kind,target,state) VALUES(?,?,?,?,?,'preview')
                      RETURNING id,hex(randomblob(16))",
-                    params![task,revision,version,plan.kind,plan.target], |r| Ok((r.get(0)?,r.get(1)?)))?;
+                    params![task,revision,version,plan.kind,plan.history_target()], |r| Ok((r.get(0)?,r.get(1)?)))?;
                 tx.commit()?;
-                let view = json!({"id":id,"ticket":ticket,"kind":plan.kind,"target":plan.target,"details":plan.details});
+                let source = match &plan.action {
+                    Action::Create { source, .. } => *source,
+                    _ => None,
+                };
+                let view = json!({"id":id,"ticket":ticket,"kind":plan.kind,"target":plan.target,"details":plan.details,"source":source});
                 session.pending = Some(Pending {
                     id,
                     ticket,
@@ -372,7 +394,7 @@ impl Tools {
             Command::Cancel { id } => {
                 let mut session = self.session.lock().map_err(|_| Error::Storage)?;
                 if self.db.lock()?.execute(
-                    "UPDATE tool_runs SET state='cancelled',updated=unixepoch() WHERE id=? AND state IN ('preview','running')",
+                    "UPDATE tool_runs SET reason=CASE WHEN state='running' THEN 'stopped' ELSE '' END,state='cancelled',updated=unixepoch() WHERE id=? AND state IN ('preview','running')",
                     [id])? != 1 {
                     return Err(Error::Stale);
                 }
@@ -418,14 +440,28 @@ impl Tools {
         let grants = &pending.grants;
         // Serialize the short, exclusive-create commit with revocation. Holding
         // the DB lock across network requests or subprocesses would block Stop.
-        if let Action::Create { path, body } = &plan.action {
-            let db = self.db.lock()?;
+        if let Action::Create {
+            path, body, source, ..
+        } = &plan.action
+        {
+            let mut db = self.db.lock()?;
             running(&db, id)?;
-            let result = remaining(deadline)
-                .and_then(|_| local::create(grants, path, body))
-                .map(|_| body.clone());
-            finish(&db, id, &result)?;
-            return Ok(json!(""));
+            let result = (|| {
+                let (task, revision) = db.query_row(
+                    "SELECT task,revision FROM tool_runs WHERE id=?",
+                    [id],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+                )?;
+                current(&db, task, revision)?;
+                receipt::source_exists(&db, task, *source, body)?;
+                remaining(deadline)?;
+                local::create(grants, path, body)
+            })();
+            if let Err(error) = result {
+                finish(&db, id, Err(error))?;
+                return Err(error);
+            }
+            return Ok(receipt::created(&mut db, id, &plan));
         }
         let result = (|| {
             check()?;
@@ -448,7 +484,7 @@ impl Tools {
             Ok(output)
         });
         let db = self.db.lock()?;
-        finish(&db, id, &result)?;
+        finish(&db, id, result.as_ref().map(|_| None).map_err(|e| *e))?;
         Ok(json!(result?))
     }
 }
@@ -468,9 +504,11 @@ fn running(db: &Connection, id: i64) -> Result<()> {
     }
     Ok(())
 }
-fn finish(db: &Connection, id: i64, result: &Result<String>) -> Result<()> {
+// Only newly created files need durable evidence of their contents.
+fn finish(db: &Connection, id: i64, result: Result<Option<&str>>) -> Result<()> {
     let (state, reason, bytes, digest) = match result {
-        Ok(body) => (
+        Ok(None) => ("succeeded", String::new(), None, None),
+        Ok(Some(body)) => (
             "succeeded",
             String::new(),
             Some(body.len()),
@@ -496,7 +534,7 @@ fn finish(db: &Connection, id: i64, result: &Result<String>) -> Result<()> {
     {
         return Err(Error::Cancelled);
     }
-    result.as_ref().map(|_| ()).map_err(|err| *err)
+    Ok(())
 }
 
 #[tauri::command]

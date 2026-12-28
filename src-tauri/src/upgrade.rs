@@ -83,7 +83,7 @@ fn import(folder: &Path, web: impl FnOnce() -> Result<()>) -> Result<()> {
         .open(old.join(PRIOR_LOCK))?;
     owner
         .try_lock()
-        .map_err(|_| io::Error::other("请退出旧版应用后再启动 UMI。"))?;
+        .map_err(|_| io::Error::other("请退出旧版应用后再启动 umi。"))?;
     let staged = tempfile::tempdir_in(folder)?;
     let copy = staged.path().join("umi.sqlite3");
     snapshot(&db, &copy)?;
@@ -102,8 +102,10 @@ fn backup_before_upgrade(folder: &Path) -> Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let dst = folder.join(if version < 8 {
         "umi-before-v8.sqlite3"
-    } else {
+    } else if version == 8 {
         "umi-before-v9.sqlite3"
+    } else {
+        "umi-before-v10.sqlite3"
     });
     if (1..crate::db::SCHEMA).contains(&version) && !dst.try_exists()? {
         let tmp = tempfile::NamedTempFile::new_in(folder)?.into_temp_path();
@@ -222,6 +224,26 @@ mod tests {
         assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
         symlink(root.path().join("external"), dir.join("umi.sqlite3")).unwrap();
         assert!(data_directory(&dir).is_err());
+    }
+    #[test]
+    fn v9_upgrade_does_not_overwrite_the_previous_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Connection::open(tmp.path().join("umi.sqlite3")).unwrap();
+        store
+            .execute_batch("PRAGMA user_version=9; CREATE TABLE fixture(x INTEGER);")
+            .unwrap();
+        std::fs::write(tmp.path().join("umi-before-v9.sqlite3"), b"previous").unwrap();
+        backup_before_upgrade(tmp.path()).unwrap();
+        let copy = Connection::open(tmp.path().join("umi-before-v10.sqlite3")).unwrap();
+        assert_eq!(
+            copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            9
+        );
+        assert_eq!(
+            std::fs::read(tmp.path().join("umi-before-v9.sqlite3")).unwrap(),
+            b"previous"
+        );
     }
     #[test]
     fn v8_upgrade_keeps_a_separate_original_snapshot() {

@@ -25,7 +25,7 @@ test('English UI follows system language and preserves drafts and stored labels 
   await click('Profile & access')
   await shot('access')
   await page.locator('select[aria-label^=Language]').selectOption('zh-CN')
-  await click('返回 UMI')
+  await click('返回 umi')
   await expect(page.locator('.event')).toContainText('跟进')
   await expect(page.locator('.event')).toContainText('项目复盘')
   await page.reload()
@@ -33,7 +33,7 @@ test('English UI follows system language and preserves drafts and stored labels 
   await click('设置')
   await click('个人与权限')
   await page.locator('select[aria-label^=Language]').selectOption('en')
-  await click('Back to UMI')
+  await click('Back to umi')
   await expect(page.getByLabel('Message input')).toHaveValue('保留原文 / Keep this draft')
 })
 test('English demo covers all primary screens and narrow settings', async ({ page }) => {

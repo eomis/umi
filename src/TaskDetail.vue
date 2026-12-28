@@ -4,6 +4,8 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import {
   AtSign,
   Clock3,
+  Bell,
+  BellOff,
   Circle,
   CircleCheck,
   ArrowUpRight,
@@ -30,6 +32,7 @@ import {
   Archive,
   History,
   Wrench,
+  FolderDown,
   RotateCcw,
 } from '@lucide/vue'
 import {
@@ -236,6 +239,27 @@ function mention(name: string) {
   panel.value = undefined
   void nextTick(() => input.value?.focus())
 }
+const proposal = ref<{ path: string; body: string; source: number }>()
+function canSave(c: Comment) {
+  const doc = output(c)
+  return (
+    !example &&
+    !props.task.archived &&
+    props.task.status !== 'done' &&
+    !c.undone &&
+    doc &&
+    !doc.image &&
+    doc.body.trim() &&
+    new TextEncoder().encode(doc.body).length <= 32768
+  )
+}
+function reviewFile(c: Comment) {
+  const doc = output(c)
+  if (!doc || !canSave(c)) return
+  const path = /\.(md|txt|csv|json|log)$/.test(doc.title) ? doc.title : doc.title + '.md'
+  proposal.value = { path, body: doc.body, source: c.id }
+  panel.value = 'tools'
+}
 function output(c: Comment) {
   return c.run?.document
     ? docs.value.find((d) => d.id === c.run?.document)
@@ -322,15 +346,6 @@ async function submit() {
       <small class="agent-progress" v-if="currentRun" role="status"
         ><UmiMark :motion="currentRun.motion" :size="28" alt="" />{{ currentRun.label }}</small
       >
-      <button
-        v-if="!example"
-        class="icon"
-        :aria-label="tr('taskTools')"
-        :title="tr('taskTools')"
-        @click="panel = 'tools'"
-      >
-        <Wrench :size="16" />
-      </button>
       <button
         class="icon"
         :aria-label="task.pinned ? tr('unpin') : tr('pinTask')"
@@ -431,23 +446,24 @@ async function submit() {
             <div class="postbody">
               <p>{{ systemComment(c) }}</p>
               <small class="line" v-if="scheduled.has(c.id)"
-                ><Clock3 :size="13" />{{ scheduled.get(c.id)!.agent || 'UMI' }} ·
+                ><Clock3 :size="13" />{{ scheduled.get(c.id)!.agent || 'umi' }} ·
                 {{ formatTime(scheduled.get(c.id)!.due) }} ·
                 {{
                   label(scheduled.get(c.id)!.reason) || jobStates[scheduled.get(c.id)!.state]
                 }}</small
               >
-              <button
-                class="linked-output"
-                v-if="output(c)"
-                @click="emit('edit', 'document', output(c))"
-              >
-                <span class="thumb" :class="'t' + output(c)!.kind"><FileText :size="22" /></span
-                ><span class="grow"
-                  ><b>{{ output(c)!.title }}</b
-                  ><small>{{ tr('linkedFile') }} {{ label(output(c)!.kind) }}</small></span
-                ><ArrowUpRight :size="16" />
-              </button>
+              <div v-if="output(c)" class="task-attachment">
+                <button class="linked-output" @click="emit('edit', 'document', output(c))">
+                  <span class="thumb" :class="'t' + output(c)!.kind"><FileText :size="18" /></span
+                  ><span class="grow"
+                    ><b>{{ output(c)!.title }}</b
+                    ><small>{{ tr('linkedFile') }} {{ label(output(c)!.kind) }}</small></span
+                  ><ArrowUpRight :size="16" />
+                </button>
+                <button v-if="canSave(c)" class="btn save-draft" @click="reviewFile(c)">
+                  <FolderDown :size="14" />{{ tr('saveToFolder') }}
+                </button>
+              </div>
               <small v-if="c.undone">{{ tr('taskUpdateUndone') }}</small>
               <div class="line" v-else-if="c.role === 'assistant'">
                 <button
@@ -462,7 +478,7 @@ async function submit() {
                   <History :size="14" />{{ tr('viewRun') }}
                 </button>
                 <button
-                  v-if="c.receipt"
+                  v-if="c.receipt && !c.run?.document"
                   class="trace"
                   :disabled="writing"
                   @click="change({ kind: 'undo', id: c.receipt })"
@@ -515,7 +531,7 @@ async function submit() {
                 }}<input :aria-label="tr('runTime')" type="datetime-local" v-model="when"
               /></label>
               <small
-                >{{ targets[0]?.name || 'UMI' }} {{ when ? tr('scheduled') : tr('now')
+                >{{ targets[0]?.name || 'umi' }} {{ when ? tr('scheduled') : tr('now')
                 }}{{ tr('generateAFileKeepUmiRunning') }}</small
               >
             </div>
@@ -693,7 +709,18 @@ async function submit() {
       </aside>
     </div>
   </dialog>
-  <TaskTools v-if="panel === 'tools'" :key="task.id" :task="task" @close="panel = undefined" />
+  <TaskTools
+    v-if="panel === 'tools'"
+    :key="task.id"
+    :task="task"
+    :proposal="proposal"
+    @close="
+      () => {
+        panel = undefined
+        proposal = undefined
+      }
+    "
+  />
   <Dialog v-if="panel === 'agents'" :title="tr('delegateToAgent')" @close="panel = undefined"
     ><div class="dbody">
       <p>{{ tr('postingSharesThisTaskSContextWith') }}</p>
@@ -709,6 +736,18 @@ async function submit() {
     @close="panel = undefined"
     ><div class="dbody">
       <button class="row" @click="edit"><Pencil />{{ tr('editTask') }}</button>
+      <button
+        v-if="!example"
+        class="row"
+        @click="
+          () => {
+            proposal = undefined
+            panel = 'tools'
+          }
+        "
+      >
+        <Wrench />{{ tr('taskTools') }}
+      </button>
       <button class="row" @click="editField()"><Plus />{{ tr('addProperty') }}</button>
       <button class="row" @click="editField('', -1)">
         <ListChecks />{{ tr('addChecklistItem') }}
@@ -746,6 +785,27 @@ async function submit() {
         "
       >
         <FileText />{{ tr('addFile') }}
+      </button>
+      <button
+        v-if="!task.archived"
+        class="row"
+        :disabled="writing"
+        :aria-label="task.followupPaused ? tr('resumeFollowups') : tr('pauseFollowups')"
+        aria-describedby="followup-state"
+        @click="
+          change({
+            kind: 'followup',
+            id: task.id,
+            revision: task.revision,
+            paused: !task.followupPaused,
+          })
+        "
+      >
+        <component :is="task.followupPaused ? Bell : BellOff" aria-hidden="true" />
+        {{ task.followupPaused ? tr('resumeFollowups') : tr('pauseFollowups') }}
+        <small class="grow" id="followup-state" role="status">{{
+          task.followupPaused ? tr('followupsPaused') : tr('followupsActive')
+        }}</small>
       </button>
       <button class="row" @click="update({ archived: !task.archived })">
         <Archive />{{ task.archived ? tr('restoreTask') : tr('archiveTask') }}
@@ -874,7 +934,7 @@ async function submit() {
     @close="panel = undefined"
     ><div class="dbody">
       <small
-        >{{ comment.role === 'assistant' ? 'UMI' : profile === '我' ? tr('me') : profile }} ·
+        >{{ comment.role === 'assistant' ? 'umi' : profile === '我' ? tr('me') : profile }} ·
         {{ formatTime(comment.created) }}</small
       >
       <template v-if="comment.run"

@@ -10,7 +10,7 @@ pub(super) const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAGIC: &[u8] = b"UMI\x01";
 const HEADER: usize = MAGIC.len() + 32;
 
-// Column order is fixed by UMI's numbered migrations. Ignore internal tables
+// Column order is fixed by umi's numbered migrations. Ignore internal tables
 // (especially restore_guard) and derived full-text search data.
 fn tables(schema: i64) -> impl Iterator<Item = &'static str> {
     [
@@ -356,4 +356,43 @@ pub(super) fn replace(target: &Connection, source: &Connection) -> Result<()> {
         )?;
     }
     verify(target)
+}
+
+#[cfg(test)]
+#[test]
+fn followup_state_round_trips_and_v9_archives_upgrade_before_replace() {
+    for schema in [9, 10] {
+        let source = Connection::open_in_memory().unwrap();
+        Store::migrate(&source, schema).unwrap();
+        source.execute_batch("INSERT INTO tasks(title,status) VALUES('sample','mine');
+            INSERT INTO dates(title,day,time,kind,task) VALUES('check','2020-02-03','10:00','跟进',1);").unwrap();
+        if schema == 9 {
+            source
+                .execute("INSERT INTO comments(task,body) VALUES(1,'暂停跟进')", [])
+                .unwrap();
+        } else {
+            source
+                .execute("UPDATE tasks SET followup_paused=1", [])
+                .unwrap();
+        }
+        let bytes = encode(
+            &source,
+            &Manifest {
+                schema,
+                created: 1,
+                preferences: Preferences::default(),
+            },
+        )
+        .unwrap();
+        let (_, candidate) = decode(&bytes).unwrap();
+        let dest = Store::open(std::path::Path::new(":memory:")).unwrap();
+        {
+            let mut db = dest.lock().unwrap();
+            let tx = db.transaction().unwrap();
+            replace(&tx, &candidate).unwrap();
+            tx.commit().unwrap();
+        }
+        assert!(dest.read().unwrap().tasks[0].followup_paused);
+        assert_eq!(dest.review_due().unwrap(), 0);
+    }
 }

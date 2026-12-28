@@ -25,7 +25,7 @@ test('记录 → 事项 → 评论 → 改状态 → 重开 → 原话', async (
 test('仅检测不自动调用，手动选择模型', async ({ page }) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await expect(page.getByText('暂不支持')).toBeVisible()
-  await page.getByRole('button', { name: '用于 UMI' }).first().click()
+  await page.getByRole('button', { name: '用于 umi' }).first().click()
   await page.getByLabel('对话输入').fill('下一步做什么')
   await page.getByLabel('对话输入').press('Enter')
   await expect(page.getByText('模拟的回复')).toBeVisible()

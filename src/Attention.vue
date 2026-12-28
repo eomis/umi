@@ -153,7 +153,7 @@ function stop(r: Pending) {
             <UmiMark v-if="j.state === 'running'" motion="working" :size="28" alt="" />
             <span class="grow"
               ><b
-                >{{ j.agent || 'UMI' }} · {{ j.preview ? tr('needsReview') : jobStates[j.state] }} ·
+                >{{ j.agent || 'umi' }} · {{ j.preview ? tr('needsReview') : jobStates[j.state] }} ·
                 {{ formatTime(j.due) }}</b
               >
               <span class="ell">{{ data.comments.find((c) => c.id === j.input)?.body }}</span></span

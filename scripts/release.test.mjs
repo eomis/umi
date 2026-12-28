@@ -75,7 +75,7 @@ function mock(t, overrides = {}) {
         return sub === 'get' ? 'TEAM000001' : '[]'
       case 'gh run':
         assert.equal(args[2], '42')
-        writeFileSync(join(args.at(-1), 'UMI-setup.exe'), installer())
+        writeFileSync(join(args.at(-1), 'umi-setup.exe'), installer())
         return ''
       case 'bash scripts/package-macos.sh':
         if (state.refuse) throw Error('Apple rejected build')
@@ -241,7 +241,7 @@ test('release versions, lockfiles, annotations and downgrades', () => {
   const { message, sums } = manifest(version, 'authenticode', hashes)
   assert.equal(
     message,
-    `UMI v1.10.0\n\nmacOS: notarized\nWindows: authenticode\n\n${sums.trimEnd()}`,
+    `umi v1.10.0\n\nmacOS: notarized\nWindows: authenticode\n\n${sums.trimEnd()}`,
   )
 })
 

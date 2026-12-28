@@ -10,7 +10,7 @@ test('升级保留草稿与连接，新版偏好优先，示例不触发导入',
   await expect(page.locator('.requests')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('molly.chat'))).toBe('未发出的内容')
   await page.goto('/')
-  await expect(page).toHaveTitle('UMI')
+  await expect(page).toHaveTitle('umi')
   await expect(page.getByLabel('对话输入')).toHaveValue('未发出的内容')
   await expect(page.locator('#chatbox')).toBeVisible()
   await expect(page.getByText('demo-legacy', { exact: true })).toHaveCount(0)

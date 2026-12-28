@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test'
+for (const [width, height, language] of [
+  [940, 630, 'zh-CN'],
+  [1280, 820, 'en'],
+] as const) {
+  test('review controls ' + language, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await page.addInitScript((lang) => localStorage.setItem('umi.language', lang), language)
+    await page.goto('/ui')
+    const panel = page.locator('.reviews')
+    await expect(panel.getByRole('checkbox')).toHaveCount(3)
+    await expect(panel.getByRole('button')).toHaveCount(3)
+    const [permission, blocked, trust] = await panel.getByRole('checkbox').all()
+    const [run, restore, save] = await panel.getByRole('button').all()
+    if (!permission || !blocked || !trust || !run || !restore || !save)
+      throw Error('Missing review controls')
+    await expect(blocked).toBeDisabled()
+    await expect(run).toBeDisabled()
+    await expect(restore).toBeDisabled()
+    await expect(panel.getByRole('alert')).toBeVisible()
+    await permission.focus()
+    await permission.press('Space')
+    await page.keyboard.press('Tab')
+    await expect(run).toBeFocused()
+    await panel.screenshot({ path: info.outputPath('timeout.png') })
+    await run.press('Enter')
+    await expect(panel.locator('pre')).toHaveText('2 6 38')
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await expect(restore).toBeDisabled()
+    await trust.press('Space')
+    await restore.press('Enter')
+    await expect(trust).toBeDisabled()
+    await expect(save).toBeEnabled()
+    await save.press('Enter')
+    await expect(save).toBeDisabled()
+    await expect(panel).toContainText(language === 'en' ? 'Backup restored' : '恢复完成')
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await panel.screenshot({ path: info.outputPath('results.png') })
+  })
+}

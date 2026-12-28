@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { tr } from '../i18n'
 import { reactive, ref } from 'vue'
+import ReviewCheck from './ReviewCheck.vue'
+import CalendarPreview from './CalendarPreview.vue'
+import ToolOutput from './ToolOutput.vue'
 import DesktopSettings from '../DesktopSettings.vue'
+import RestorePreview from '../RestorePreview.vue'
 import type { DesktopControls } from '../useDesktop'
 import UmiMark from './UmiMark.vue'
 import Button from './Button.vue'
@@ -18,6 +22,18 @@ const controls = reactive<DesktopControls>({
     controls.failed[id] = false
   },
 })
+const previewBackup = ref(false)
+const restoreError = ref(false)
+const permitted = ref(false)
+const trusted = ref(false)
+const restored = ref(false)
+const imported = ref(false)
+const timedOut = ref(true)
+const event = {
+  day: '2030-06-02',
+  time: '09:00',
+  title: 'QuarterlyPlanningAndAccessibilityReviewWithInternationalPartners'.repeat(3),
+}
 const open = ref(false),
   title = ref('')
 </script>
@@ -68,6 +84,50 @@ const open = ref(false),
     </label>
     <DesktopSettings :controls="controls" />
     <DesktopSettings :controls="{ ...controls, available: false, failed: {} }" />
+    <h2>{{ tr('backupTitle') }}</h2>
+    <Button @click="previewBackup = true">{{ tr('backupPreview') }}</Button>
+    <RestorePreview
+      v-if="previewBackup"
+      :preview="{
+        created: 1700000000,
+        schema: 9,
+        messages: 12432,
+        tasks: 103,
+        docs: 27,
+        dates: 19,
+        drafts: 0,
+      }"
+      :filename="'umi-backup-' + 'example-'.repeat(10) + '2026.umi'"
+      :error="restoreError ? tr('backupChanged') : ''"
+      :blocked="restoreError"
+      @confirm="restoreError = true"
+      @close="previewBackup = restoreError = false"
+    />
+    <section class="reviews">
+      <small>{{ tr('theDemoDoesNotCallModelsOr') }}</small>
+      <h2>{{ tr('toolPermissions') }}</h2>
+      <ReviewCheck v-model="permitted">{{ tr('toolCount') }}</ReviewCheck>
+      <ReviewCheck disabled>{{ tr('toolCreate') }}</ReviewCheck>
+      <Button :disabled="!permitted" @click="timedOut = false">{{ tr('toolApprove') }}</Button>
+      <h2>{{ tr('toolCount') }}</h2>
+      <p v-if="timedOut" role="alert">{{ tr('toolTimeout') }}</p>
+      <template v-else
+        ><b role="status">{{ tr('toolSucceeded') }}</b
+        ><ToolOutput count result="2 6 38"
+      /></template>
+      <h2>{{ tr('backupImport') }}</h2>
+      <small>{{ tr('backupOverwrite') }}</small>
+      <ReviewCheck v-model="trusted" :disabled="restored">{{ tr('backupTrust') }}</ReviewCheck>
+      <Button :disabled="!trusted || restored" @click="restored = true">{{
+        tr('backupReplace')
+      }}</Button>
+      <p role="status" v-if="restored">{{ tr('backupDone') }}</p>
+      <h2>{{ tr('calendarFiles') }}</h2>
+      <p>{{ tr('validEvents') }} 1 · {{ tr('existingCount') }} 0 · {{ tr('skippedEvents') }} 2</p>
+      <CalendarPreview :events="[event]" />
+      <Button :disabled="imported" @click="imported = true">{{ tr('importDates') }}</Button>
+      <p role="status" v-if="imported">{{ tr('addedCount') }} 1</p>
+    </section>
     <Dialog v-if="open" :title="tr('newTask')" @close="open = false"
       ><form @submit.prevent="open = false">
         <div class="dbody">
@@ -113,7 +173,14 @@ const open = ref(false),
   padding: 36px;
   width: 100%;
 }
+section {
+  overflow-wrap: anywhere;
+}
+[role='alert'] {
+  color: var(--danger);
+}
 .row {
+  flex-wrap: wrap;
   display: flex;
   gap: 24px;
   align-items: center;

@@ -1,32 +1,34 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { CalendarSync } from '@lucide/vue'
 import { workspace } from './workspace'
 import { tr } from './i18n'
 import { desktop } from './native'
 import { example, saved } from './prefs'
-import { exportCalendar, parseCalendar } from './calendar'
+import { exportCalendar, parseCalendar, planImport } from './calendar'
+import CalendarPreview from './ui/CalendarPreview.vue'
 import Dialog from './ui/Dialog.vue'
+import FilePicker from './ui/FilePicker.vue'
 const { change, writing, error, data } = workspace()
 const emit = defineEmits<{ select: [day: string] }>()
 const show = ref(false),
   pending = ref<ReturnType<typeof parseCalendar>>(),
+  filename = ref(''),
   message = ref(''),
   busy = ref(false)
+const preview = computed(() => pending.value && planImport(data.value.dates, pending.value.events))
 const namespace = saved('calendarUID', '')
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 function close() {
   if (busy.value) return
   show.value = false
   pending.value = undefined
+  filename.value = ''
   message.value = ''
 }
-async function inspect(e: Event) {
-  const input = e.target as HTMLInputElement,
-    file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+async function inspect(file: File) {
   busy.value = true
+  filename.value = file.name
   message.value = ''
   pending.value = undefined
   try {
@@ -41,18 +43,29 @@ async function inspect(e: Event) {
   }
 }
 async function save() {
-  if (!pending.value?.events.length) return
+  if (!pending.value || !preview.value?.additions.length) return
   busy.value = true
-  const events = pending.value.events
-  const count = await change({ kind: 'importCalendar', events })
+  const { events, skipped } = pending.value
+  // Recheck the original sequence under the write lock, including duplicates.
+  const result = await change({ kind: 'importCalendar', events })
   busy.value = false
-  if (count === undefined) {
+  if (result === undefined) {
     message.value = error.value
     return
   }
   message.value =
-    tr('addedCount') + ' ' + count + ' · ' + tr('existingCount') + ' ' + (events.length - count)
-  if (count) emit('select', events[0]!.day)
+    tr('addedCount') +
+    ' ' +
+    result.count +
+    ' · ' +
+    tr('existingCount') +
+    ' ' +
+    (events.length - result.count) +
+    ' · ' +
+    tr('skippedEvents') +
+    ' ' +
+    skipped
+  if (result.first) emit('select', result.first)
   pending.value = undefined
 }
 async function download() {
@@ -63,7 +76,7 @@ async function download() {
     if (example) {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }))
-      a.download = 'UMI.ics'
+      a.download = 'umi.ics'
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 30000)
       message.value = tr('exampleDownload')
@@ -86,32 +99,38 @@ async function download() {
   </button>
   <Dialog v-if="show" :title="tr('calendarFiles')" @close="close">
     <div class="dbody">
-      <p>{{ tr('calendarHelp') }} · {{ zone }}</p>
-      <label
-        >{{ tr('readCalendar')
-        }}<input
-          type="file"
-          accept=".ics,text/calendar"
-          :disabled="busy || writing"
-          @change="inspect"
-      /></label>
-      <template v-if="pending">
-        <p>
-          {{ tr('validEvents') }} {{ pending.events.length }} · {{ tr('skippedEvents') }}
-          {{ pending.skipped }}
+      <small class="calendar-note">{{ zone }} · {{ tr('calendarHelp') }}</small>
+      <FilePicker
+        :caption="tr('readCalendar')"
+        accept=".ics,text/calendar"
+        :disabled="busy || writing"
+        :filename="filename"
+        @pick="inspect"
+      />
+      <div role="status" aria-atomic="true">
+        <p v-if="pending && preview" class="counts">
+          <span>{{ tr('validEvents') }} {{ preview.additions.length }}</span>
+          <span>{{ tr('existingCount') }} {{ preview.duplicates.length }}</span>
+          <span>{{ tr('skippedEvents') }} {{ pending.skipped }}</span>
         </p>
-        <div v-for="(event, i) in pending.events.slice(0, 5)" :key="i" class="row">
-          <small>{{ event.day }} {{ event.time }}</small
-          ><span class="ell">{{ event.title }}</span>
-        </div>
+        <p v-if="message">{{ message }}</p>
+      </div>
+      <template v-if="preview">
+        <section v-for="(events, key) in preview" :key="key" :class="key">
+          <template v-if="events.length">
+            <h4 v-if="preview.additions.length && preview.duplicates.length">
+              {{ key === 'additions' ? tr('validEvents') : tr('existingCount') }}
+            </h4>
+            <CalendarPreview :events="events" />
+          </template>
+        </section>
       </template>
-      <p role="status">{{ message }}</p>
     </div>
     <footer class="dfoot">
       <button class="btn" :disabled="busy || !data.dates.length" @click="download">
         {{ tr('exportDates') }}</button><span class="grow" /><button
         class="primary"
-        :disabled="writing || busy || !pending?.events.length"
+        :disabled="writing || busy || !preview?.additions.length"
         @click="save"
       >
         {{ tr('importDates') }}
@@ -119,3 +138,23 @@ async function download() {
     </footer>
   </Dialog>
 </template>
+<style scoped>
+.calendar-note {
+  display: block;
+  margin-bottom: 12px;
+  line-height: 1.55;
+}
+.counts {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.counts span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+h4 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+</style>

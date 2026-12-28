@@ -6,7 +6,7 @@ use tauri::Manager;
 const COMMITTED: &str = "
     SELECT EXISTS (
         SELECT 1 FROM comments c JOIN tasks t ON t.id = c.task
-        WHERE t.title = 'UMI test' AND c.body = 'IPC round trip' AND t.status = 'done'
+        WHERE t.title = 'umi test' AND c.body = 'IPC round trip' AND t.status = 'done'
             AND EXISTS (SELECT 1 FROM dates WHERE task = t.id)
             AND EXISTS (SELECT 1 FROM docs WHERE task = t.id)
             AND EXISTS (SELECT 1 FROM spaces)

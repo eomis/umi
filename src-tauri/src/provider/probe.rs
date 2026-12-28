@@ -138,7 +138,7 @@ fn codex_probe(path: &Path, deadline: Duration, models_only: bool) -> Result<Pro
             }
         };
         send(
-            json!({"method":"initialize","id":1,"params":{"clientInfo":{"name":"umi","title":"UMI","version":env!("CARGO_PKG_VERSION")}}}),
+            json!({"method":"initialize","id":1,"params":{"clientInfo":{"name":"umi","title":"umi","version":env!("CARGO_PKG_VERSION")}}}),
         )?;
         let init = receive(1)?;
         let version = init["userAgent"]

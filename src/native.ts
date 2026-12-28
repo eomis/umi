@@ -1,3 +1,4 @@
+import type { ImportSummary } from './domain'
 import { invoke, Channel, isTauri } from '@tauri-apps/api/core'
 import type { Action, JobCommand, Pending, Provider, Tool, Workspace, Worker } from './domain'
 import { profile } from './prefs'
@@ -45,6 +46,7 @@ export const desktop = {
     invoke<void>('desktop_notifications', { enabled, request }),
   schedule: (dates: { id: number; due: number }[], chinese: boolean) =>
     invoke<void>('desktop_schedule', { dates, chinese }),
+  chooseToolFolder: () => invoke<string | null>('choose_tool_folder'),
   tool: <C extends ToolCommand>(command: C) => invoke<ToolResponse<C>>('tool_command', { command }),
   attachment: (id: number) => invoke<string>('attachment', { id }),
   exportCalendar: (calendar: string) => invoke<string>('export_calendar', { calendar }),
@@ -63,7 +65,8 @@ export const desktop = {
   reviewDue: () => invoke<number>('review_due'),
   pending: () => invoke<Pending[]>('pending'),
   read: () => invoke<Workspace>('workspace'),
-  apply: (action: Action, schedule = false) => invoke<number>('apply', { action, schedule }),
+  apply: (action: Action, schedule = false) =>
+    invoke<number | ImportSummary>('apply', { action, schedule }),
   discover: () => invoke<Tool[]>('discover'),
   saveKey: (base: string, key: string) => invoke<void>('save_key', { base, key }),
   deleteKey: (base: string) => invoke<void>('delete_key', { base }),

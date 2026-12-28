@@ -74,7 +74,7 @@ export async function release(
   const names = packages(version)
   const out = join(root, 'release', version)
   const signed = options['windows-signed']
-  log(`UMI ${tag} · ${commit} · ${repo}`)
+  log(`umi ${tag} · ${commit} · ${repo}`)
   if (options['dry-run']) {
     log('Offline preview. No network, Keychain, build, tag or release changes.')
     try {
@@ -166,7 +166,7 @@ export async function release(
   const stage = mkdtempSync(join(out, '.ci-'))
   try {
     gh('run', 'download', id, '--name', 'umi-Windows-X64', '--dir', stage)
-    const installer = join(stage, 'UMI-setup.exe')
+    const installer = join(stage, 'umi-setup.exe')
     const path = join(out, names[2])
     const candidate = local ? path : (signed ?? installer)
     hashFile(installer)
@@ -222,7 +222,7 @@ export async function release(
       '--verify-tag',
       '--draft',
       '--title',
-      'UMI ' + tag,
+      'umi ' + tag,
       '--notes',
       'Awaiting package verification.',
     )

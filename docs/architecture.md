@@ -2,7 +2,7 @@
 
 **English** · [简体中文](architecture.zh-CN.md)
 
-UMI uses Vue 3 and TypeScript inside Tauri 2. The system WebView is WKWebView on macOS and WebView2 on Windows. Both engines need native checks. Node.js builds and tests the frontend. The installed app runs without a Node service.
+umi uses Vue 3 and TypeScript inside Tauri 2. The system WebView is WKWebView on macOS and WebView2 on Windows. Both engines need native checks. Node.js builds and tests the frontend. The installed app runs without a Node service.
 
 ## Boundaries
 

@@ -464,10 +464,10 @@ function editName() {
           </div>
         </div>
         <p class="pref-note">{{ tr('clisUseYourLocalSignInAnd') }}</p>
-        <ModelHistory />
         <button class="pref-route" @click="emit('navigate', 'auth')">
           <ShieldCheck :size="15" />{{ tr('whatTheModelCanAccess') }}<ChevronRight :size="14" />
         </button>
+        <ModelHistory />
       </template>
     </template>
     <MemorySettings

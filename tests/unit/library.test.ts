@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCalendar, exportCalendar } from '../../src/calendar'
+import { planImport, parseCalendar, exportCalendar } from '../../src/calendar'
 import { compareLines, previewText, readAttachment } from '../../src/library'
 
 describe('local calendar', () => {
@@ -90,4 +90,28 @@ describe('library', () => {
       ).toEqual(b)
     }
   })
+})
+
+it('a duplicate does not reserve its other key when planning a mixed file', () => {
+  const old = { uid: 'a', day: '2028-12-01', time: '10:00', title: 'A' }
+  const first = { ...old, uid: 'b', day: '2029-03-02' }
+  const later = { ...old, uid: 'c', day: '2029-01-01' }
+  const source = [
+    old,
+    { ...old, uid: 'b' },
+    first,
+    { ...first, title: 'Other' },
+    { ...first, uid: 'c' },
+    later,
+  ]
+  const stored = [{ ...old, id: 1, kind: '日程', task: null }]
+  const result = planImport(stored, source)
+  expect(result.additions).toEqual([first, later])
+  expect(result.duplicates).toHaveLength(4)
+  expect(
+    planImport(
+      [...stored, ...[first, later].map((e, i) => ({ ...e, id: i + 2, kind: '日程', task: null }))],
+      source,
+    ).additions,
+  ).toHaveLength(0)
 })

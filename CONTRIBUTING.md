@@ -1,4 +1,4 @@
-# Contributing to UMI
+# Contributing to umi
 
 **English** · [简体中文](CONTRIBUTING.zh-CN.md)
 
@@ -42,3 +42,7 @@ Install the test browser once with `npx playwright install chromium`. Run `npm r
 For a browser failure, download the failed job’s Playwright artifact within five days. Run `npx playwright show-trace path/to/trace.zip`. Reproduce a single case with `npm run test:ui -- recovery.spec.ts -g "日期和时间"`. Inspect related controls in the same frame. Prefer layout constraints over exact subpixel coordinates.
 
 CI uses an Intel Mac by default because hosted Apple Silicon runners can run out of capacity. To test on Apple Silicon, use **Actions → Desktop → Run workflow** and select `macos-26` or `macos-15`. Before distributing a build, verify it on the intended architecture. Never enable paid live model tests in CI. Describe any untested paths in the pull request.
+
+## Feature acceptance
+
+Before implementing each feature, define user actions and pass criteria in [acceptance cases](docs/cases.md). Include failure recovery and a regression across affected modules. Capture UI changes at 940 × 630 and 1280 × 820 with synthetic data. Include error states, disabled actions, keyboard focus and long labels. Check English and Chinese for clipping. Follow the [design guide](docs/design.md).

@@ -143,7 +143,7 @@ const mainTitle = computed(() =>
   settings.value
     ? tr('settings')
     : showingChat.value
-      ? 'UMI'
+      ? 'umi'
       : nav.value.find((n) => n[0] === screen.value)?.[2],
 )
 function close() {
@@ -166,7 +166,7 @@ function go(s: Screen) {
   settings.value = undefined
   screen.value = s
 }
-function configure(k: SettingsPage) {
+function configure(k: SettingsPage | 'general') {
   if (k === 'model' && !example) void scan()
   leave()
   settings.value = k
@@ -380,7 +380,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
           class="nav"
           :aria-label="tr('settings')"
           :title="tr(hasUpdate ? 'updateAvailable' : 'settings')"
-          @click="configure('model')"
+          @click="configure(hasUpdate ? 'general' : 'model')"
         >
           <Settings class="i" :size="expanded ? 18 : 20" /><b v-if="expanded">{{
             tr('settings')

@@ -1,5 +1,5 @@
 import { test as base, expect } from '@playwright/test'
-import type { Workspace, Action, Worker, JobCommand } from '../../src/domain'
+import type { Workspace, ImportSummary, Action, Worker, JobCommand } from '../../src/domain'
 import { applyExample } from '../../src/example'
 import { empty } from '../../src/domain'
 export const test = base.extend<{ workspace: void }>({
@@ -69,18 +69,23 @@ export const test = base.extend<{ workspace: void }>({
           if (command === 'download_update') {
             sessionStorage.setItem('download', JSON.stringify(payload))
             if (sessionStorage.getItem('tampered')) throw 'updateInvalid'
-            return '/Downloads/UMI-1.10.0-windows-x86_64-setup.exe'
+            return '/Downloads/umi-1.10.0-windows-x86_64-setup.exe'
           }
           if (command === 'review_due') return 0
           if (command === 'pending') return structuredClone(db.pending ?? [])
           if (command === 'workspace') return structuredClone(db)
-          if (command === 'discover')
+          if (command === 'discover') {
+            sessionStorage.setItem(
+              'discoverCount',
+              String(Number(sessionStorage.getItem('discoverCount')) + 1),
+            )
             return [
               { name: 'Codex CLI', supported: true, path: '/test/codex' },
               { name: 'Claude Code', supported: true, path: '/test/claude' },
               { name: 'CodeBuddy CLI', supported: true, path: '/test/codebuddy' },
               { name: 'Gemini CLI', supported: false, path: '/test/gemini' },
             ]
+          }
           if (
             (command === 'respond' || command === 'respond_comment') &&
             sessionStorage.getItem('hold-run')
@@ -133,7 +138,7 @@ export const test = base.extend<{ workspace: void }>({
               body: worker ? '已交回 ' + worker.name + ' 的整理结果' : '已处理评论',
               receipt: worker ? null : 45,
               run: {
-                source: worker?.name || 'UMI',
+                source: worker?.name || 'umi',
                 outcome: doc ? '交回文档' : '补充说明',
                 elapsed: 120,
                 input: payload.comment,
@@ -185,7 +190,10 @@ export const test = base.extend<{ workspace: void }>({
           if (command !== 'apply') throw new Error('unexpected IPC')
           const update = await (
             window as unknown as {
-              applyFixture: (state: Workspace, a: Action) => Promise<{ id: number; db: Workspace }>
+              applyFixture: (
+                state: Workspace,
+                a: Action,
+              ) => Promise<{ id: number | ImportSummary; db: Workspace }>
             }
           ).applyFixture(db, payload.action)
           db = update.db

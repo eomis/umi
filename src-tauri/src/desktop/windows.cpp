@@ -68,11 +68,33 @@ extern "C" bool umi_notify(int64_t id, int64_t due, bool chinese) noexcept {
                                  : (chinese ? L"多条提醒已到期，打开查看。" : L"Several reminders are due.");
         winrt::Windows::Data::Xml::Dom::XmlDocument xml;
         xml.LoadXml(std::wstring(L"<toast><visual><binding template='ToastGeneric'>"
-                                 L"<text>UMI</text><text>") + body + L"</text></binding></visual></toast>");
+                                 L"<text>umi</text><text>") + body + L"</text></binding></visual></toast>");
         ToastNotification toast(xml);
         toast.Activated([id, due](auto const &, auto const &) { umi_activate(id, due); });
         toast.Failed([due](auto const &, auto const &) { umi_activate(-2, due); });
         service.Show(toast);
         return true;
     } catch (...) { return false; }
+}
+
+#include <shobjidl.h>
+
+extern "C" int32_t umi_choose_folder(void *owner, uint16_t *out, size_t capacity) noexcept {
+    winrt::com_ptr<IFileOpenDialog> picker;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(picker.put())))) return -1;
+    FILEOPENDIALOGOPTIONS flags;
+    if (FAILED(picker->GetOptions(&flags)) ||
+        FAILED(picker->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                                  FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT))) return -1;
+    HRESULT result = picker->Show(static_cast<HWND>(owner));
+    if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return 0;
+    winrt::com_ptr<IShellItem> item;
+    if (FAILED(result) || FAILED(picker->GetResult(item.put()))) return -1;
+    PWSTR path = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return -1;
+    size_t length = wcslen(path);
+    if (length <= capacity) memcpy(out, path, length * sizeof(*out));
+    CoTaskMemFree(path);
+    return length <= capacity ? static_cast<int32_t>(length) : -1;
 }

@@ -1,4 +1,4 @@
-// Only the data UMI knows how to restore. Never enumerate arbitrary values
+// Only the data umi knows how to restore. Never enumerate arbitrary values
 // (e.g. active provider, agents, CLI paths, secrets or legacy WebView data).
 export type Preferences = Record<string, string>
 export interface Preview {
@@ -6,6 +6,8 @@ export interface Preview {
   created: number
   schema: number
   tasks: number
+  docs: number
+  dates: number
   messages: number
   drafts: number
 }

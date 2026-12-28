@@ -53,14 +53,27 @@ pub fn root(value: &str) -> Result<Identity> {
     platform::folder(path).map(|(_, id)| id)
 }
 
+fn text_path(path: &str) -> bool {
+    matches!(
+        path.rsplit_once('.').map(|(_, ext)| ext),
+        Some("txt" | "md" | "csv" | "json" | "log")
+    )
+}
+
+pub(crate) fn valid_draft(name: &str, body: &str) -> bool {
+    name.chars().count() <= 180
+        && safe_part(name)
+        && text_path(name)
+        && !body.trim().is_empty()
+        && body.len() <= LIMIT
+        && !body.contains('\0')
+}
+
 pub fn target(grants: &Grants, path: &str) -> Result<String> {
     if path.len() > 512
         || path.split('/').count() > 12
         || !path.split('/').all(safe_part)
-        || !matches!(
-            path.rsplit_once('.').map(|(_, ext)| ext),
-            Some("txt" | "md" | "csv" | "json" | "log")
-        )
+        || !text_path(path)
     {
         return Err(Error::File);
     }

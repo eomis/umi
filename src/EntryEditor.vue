@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { Link2 } from '@lucide/vue'
 import { workspace } from './workspace'
 import { dayKey, type Material, type CalendarEntry } from './domain'
+import FilePicker from './ui/FilePicker.vue'
 import Preview from './Preview.vue'
 import { formats, readAttachment } from './library'
 import Dialog from './ui/Dialog.vue'
@@ -27,28 +28,32 @@ const image = ref<string>(),
   fileError = ref(''),
   loading = ref(false),
   filename = ref('')
-async function attach(e: Event) {
-  const input = e.target as HTMLInputElement,
-    file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+const candidate = ref<{ name: string; content: Awaited<ReturnType<typeof readAttachment>> }>()
+async function attach(file: File) {
   loading.value = true
   fileError.value = ''
   try {
-    const result = await readAttachment(file)
-    if (!title.value || title.value === filename.value) title.value = file.name.slice(0, 140)
-    filename.value = file.name.slice(0, 140)
-    body.value = result.body
-    category.value = result.category
-    image.value = result.image
+    candidate.value = { name: file.name, content: await readAttachment(file) }
+    if (!body.value && !image.value) replaceBody()
   } catch {
     fileError.value = tr('badAttachment')
   } finally {
     loading.value = false
   }
 }
+function replaceBody() {
+  const file = candidate.value
+  if (!file) return
+  if (!title.value || title.value === filename.value.slice(0, 140))
+    title.value = file.name.slice(0, 140)
+  filename.value = file.name
+  body.value = file.content.body
+  category.value = file.content.category
+  image.value = file.content.image
+  candidate.value = undefined
+}
 async function save(remove = false) {
-  if (loading.value || fileError.value) return
+  if (candidate.value || loading.value || fileError.value) return
   if (remove && !confirm.value) {
     confirm.value = true
     return
@@ -102,10 +107,26 @@ async function save(remove = false) {
           ><label>{{ tr('time') }}<input type="time" v-model="time" required /></label>
         </div>
         <template v-else>
-          <label
-            >{{ tr('attachLocal')
-            }}<input type="file" :accept="formats" :disabled="loading || writing" @change="attach"
-          /></label>
+          <FilePicker
+            :caption="tr('attachLocal')"
+            :filename="filename"
+            :accept="formats"
+            :disabled="loading || writing || !!candidate"
+            @pick="attach"
+          />
+          <div v-if="candidate" class="pending">
+            <p role="alert">
+              <bdi>{{ candidate.name }}</bdi> · {{ tr('replaceDraftHint') }}
+            </p>
+            <div class="line">
+              <button type="button" class="btn" @click="candidate = undefined">
+                {{ tr('keepDraftBody') }}
+              </button>
+              <button type="button" class="btn" @click="replaceBody">
+                {{ tr('replaceDraftBody') }}
+              </button>
+            </div>
+          </div>
           <small>{{ tr('attachmentHelp') }}</small>
           <div v-if="fileError" role="alert" class="error">
             {{ fileError }}
@@ -171,7 +192,12 @@ async function save(remove = false) {
           type="submit"
           class="primary"
           :disabled="
-            !!fileError || loading || writing || !title.trim() || (!schedule && !body.trim())
+            !!candidate ||
+            !!fileError ||
+            loading ||
+            writing ||
+            !title.trim() ||
+            (!schedule && !body.trim())
           "
         >
           {{ tr('save') }}
@@ -180,3 +206,19 @@ async function save(remove = false) {
     </form>
   </Dialog>
 </template>
+
+<style scoped>
+.pending {
+  padding: 12px 14px;
+  background: var(--soft);
+  border-radius: var(--control-radius);
+  overflow-wrap: anywhere;
+}
+.pending p {
+  margin: 0 0 8px;
+}
+.pending .line {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

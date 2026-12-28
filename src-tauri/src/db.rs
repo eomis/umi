@@ -28,7 +28,7 @@ pub enum Error {
     Conflict,
     #[error("此消息已有关联事项。")]
     Duplicate,
-    #[error("数据来自较新的 UMI，请更新后再打开。")]
+    #[error("数据来自较新的 umi，请更新后再打开。")]
     Newer,
     #[error("本地数据库无法读写，请检查目录权限和剩余空间。")]
     Sql(#[from] rusqlite::Error),
@@ -36,7 +36,7 @@ pub enum Error {
     Busy,
 }
 type Result<T> = std::result::Result<T, Error>;
-pub(crate) const SCHEMA: i64 = 9;
+pub(crate) const SCHEMA: i64 = 10;
 pub struct Store(Mutex<Connection>, Mutex<std::collections::HashSet<i64>>);
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -50,6 +50,11 @@ pub enum Action {
     Stop {
         id: i64,
         attempt: i64,
+    },
+    Followup {
+        id: i64,
+        revision: i64,
+        paused: bool,
     },
     Acknowledge {
         id: i64,
@@ -141,10 +146,14 @@ pub struct Task {
     pub description: String,
     pub pinned: bool,
     pub archived: bool,
+    #[serde(rename = "followupPaused")]
+    pub followup_paused: bool,
     pub parent: Option<i64>,
 }
 #[derive(Debug, Serialize)]
 pub struct Run {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overview: Option<agent::overview::Overview>,
     date: Option<i64>,
     document: Option<i64>,
     source: String,
@@ -156,7 +165,12 @@ fn run_info(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Run>> {
     let Some(source) = row.get(7)? else {
         return Ok(None);
     };
+    // Older count-only receipts have no snapshot. Never substitute live rows.
+    let overview = row
+        .get::<_, Option<String>>(13)?
+        .and_then(|s| serde_json::from_str(&s).ok());
     Ok(Some(Run {
+        overview,
         source,
         elapsed: row.get(8)?,
         input: row.get(9)?,
@@ -224,6 +238,7 @@ pub struct Memory {
 }
 #[derive(Debug, Serialize)]
 pub struct Workspace {
+    review: agent::overview::Review,
     learning: bool,
     patterns: Vec<memory::Pattern>,
     pub pending: Vec<runs::Pending>,
@@ -271,6 +286,13 @@ fn history(tx: &Connection, key: i64) -> Result<()> {
     tx.execute("INSERT INTO history(task,revision,title,status) SELECT id,revision,title,status FROM tasks WHERE id=?",[key])?;
     Ok(())
 }
+// Keep numeric IDs for ordinary IPC writes. Calendar imports report the committed batch.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum WriteResult {
+    Id(i64),
+    Calendar { count: i64, first: Option<String> },
+}
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let mut db = Connection::open(path)?;
@@ -301,6 +323,12 @@ impl Store {
                 7 => tx.execute_batch(include_str!("../migrations/007.sql"))?,
                 8 => tx.execute_batch(include_str!("../migrations/008.sql"))?,
                 9 => tx.execute_batch(include_str!("../migrations/009.sql"))?,
+                10 => {
+                    tx.execute_batch(include_str!("../migrations/010.sql"))?;
+                    if current == 9 {
+                        followup::migrate_v9(tx)?;
+                    }
+                }
                 _ => return Err(Error::Newer),
             }
         }
@@ -325,6 +353,7 @@ impl Store {
             tx.prepare(sql)?.query_map([], read)?.collect()
         }
         let workspace = Workspace {
+          review:agent::overview::rank(tx)?,
           learning:tx.query_row("SELECT learning FROM memory_clock WHERE id=1",[],|r|r.get(0))?,
           patterns: memory::patterns(tx)?,
 
@@ -333,7 +362,7 @@ impl Store {
           pending:runs::list(tx)?,jobs:jobs::list(tx)?,
             tasks: rows(
                 tx,
-                "SELECT id,title,status,revision,source,updated,space,description,pinned,archived,parent,properties,checklist
+                "SELECT id,title,status,revision,source,updated,space,description,pinned,archived,parent,properties,checklist,followup_paused
                     FROM tasks
                     ORDER BY updated DESC,id DESC",
                 |r| {
@@ -350,13 +379,15 @@ impl Store {
                         description:r.get(7)?,
                         pinned:r.get(8)?,
                         archived:r.get(9)?,
+                        followup_paused:r.get(13)?,
                         parent:r.get(10)?,
                     })
                 },
             )?,
             messages: rows(
                 tx,
-                "SELECT m.id,m.role,m.body,m.created,m.task,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN m.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id
+                "SELECT m.id,m.role,m.body,m.created,m.task,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN m.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id,
+                    CASE WHEN r.outcome='待办概览' AND json_valid(r.prior_fields) THEN json_extract(r.prior_fields,'$.overview') END
                     FROM messages m LEFT JOIN receipts r ON r.id=m.receipt
                     ORDER BY m.id",
                 |r| {
@@ -374,7 +405,7 @@ impl Store {
             )?,
             comments: rows(
                 tx,
-                "SELECT c.id,c.task,c.body,c.created,c.role,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN c.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id
+                "SELECT c.id,c.task,c.body,c.created,c.role,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN c.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id,NULL
                     FROM comments c LEFT JOIN receipts r ON r.id=c.receipt
                     ORDER BY c.id",
                 |r| {
@@ -454,14 +485,36 @@ impl Store {
     pub fn apply(&self, action: Action) -> Result<i64> {
         self.record(action, false)
     }
-    pub fn record(&self, action: Action, schedule: bool) -> Result<i64> {
+    #[cfg(test)]
+    fn record(&self, action: Action, schedule: bool) -> Result<i64> {
+        match self.write(action, schedule)? {
+            WriteResult::Id(id) => Ok(id),
+            WriteResult::Calendar { count, .. } => Ok(count),
+        }
+    }
+    pub fn write(&self, action: Action, schedule: bool) -> Result<WriteResult> {
         let mut db = self.lock()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let key = match action {
             Action::Stop { id, attempt } => runs::stop(&tx, id, attempt)?,
+            Action::Followup {
+                id,
+                revision,
+                paused,
+            } => {
+                changed(tx.execute(
+                    "UPDATE tasks SET followup_paused=?,revision=revision+1,updated=unixepoch()
+                     WHERE id=? AND revision=? AND archived=0 AND followup_paused<>?",
+                    params![paused, id, revision, paused],
+                )?)?;
+                history(&tx, id)?;
+                id
+            }
             Action::Acknowledge { id, day, time } => {
                 changed(tx.execute(
-                    "UPDATE dates SET acknowledged=1 WHERE id=? AND day=? AND time=?",
+                    "UPDATE dates SET acknowledged=1 WHERE id=? AND day=? AND time=?
+                     AND (kind!='跟进' OR NOT EXISTS(
+                       SELECT 1 FROM tasks WHERE tasks.id=dates.task AND followup_paused=1))",
                     params![id, day, time],
                 )?)?;
                 id
@@ -473,6 +526,7 @@ impl Store {
                     params![validate(&body, 8000)?, task],
                 )?;
                 let id = tx.last_insert_rowid();
+                followup::record(&tx, &body, task, false)?;
                 runs::enqueue(&tx, 0, id, schedule)?;
                 id
             }
@@ -554,7 +608,11 @@ impl Store {
                     tx.last_insert_rowid()
                 }
             }
-            Action::ImportCalendar { events } => library::import(&tx, events)?,
+            Action::ImportCalendar { events } => {
+                let result = library::import(&tx, events)?;
+                tx.commit()?;
+                return Ok(result);
+            }
             Action::Document {
                 image,
                 title,
@@ -656,13 +714,14 @@ impl Store {
                     params![id, validate(&body, 8000)?],
                 )?;
                 let comment = tx.last_insert_rowid();
+                followup::record(&tx, &body, Some(id), true)?;
                 runs::enqueue(&tx, id, comment, schedule)?;
                 history(&tx, id)?;
                 comment
             }
         };
         tx.commit()?;
-        Ok(key)
+        Ok(WriteResult::Id(key))
     }
 }
 #[cfg(test)]

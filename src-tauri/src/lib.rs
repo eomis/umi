@@ -56,7 +56,7 @@ fn write_calendar(dir: &std::path::Path, calendar: &str) -> Result<String, Strin
         .and_then(|_| temp.as_file().sync_all())
         .map_err(|_| "downloads")?;
     for n in 1..=10000 {
-        let name = format!("UMI-{n}.ics");
+        let name = format!("umi-{n}.ics");
         match temp.persist_noclobber(dir.join(&name)) {
             Ok(_) => return Ok(name),
             Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => temp = e.file,
@@ -68,11 +68,11 @@ fn write_calendar(dir: &std::path::Path, calendar: &str) -> Result<String, Strin
 #[test]
 fn export_keeps_existing_downloads() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("UMI-1.ics"), "existing").unwrap();
+    std::fs::write(dir.path().join("umi-1.ics"), "existing").unwrap();
     let name = write_calendar(dir.path(), "local").unwrap();
-    assert_eq!(name, "UMI-2.ics");
+    assert_eq!(name, "umi-2.ics");
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("UMI-1.ics")).unwrap(),
+        std::fs::read_to_string(dir.path().join("umi-1.ics")).unwrap(),
         "existing"
     );
     assert_eq!(
@@ -88,11 +88,15 @@ async fn pending(db: State<'_, Db>) -> Result<Vec<db::Pending>, String> {
         .map_err(|_| "读取进度失败。".to_string())?
 }
 #[tauri::command]
-async fn apply(db: State<'_, Db>, action: Action, schedule: Option<bool>) -> Result<i64, String> {
+async fn apply(
+    db: State<'_, Db>,
+    action: Action,
+    schedule: Option<bool>,
+) -> Result<db::WriteResult, String> {
     let store = db.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         store
-            .record(action, schedule.unwrap_or(false))
+            .write(action, schedule.unwrap_or(false))
             .map_err(|e| e.to_string())
     })
     .await
@@ -220,7 +224,7 @@ pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry
                 .open(folder.join("umi.lock"))?;
             owner
                 .try_lock()
-                .map_err(|_| std::io::Error::other("UMI 数据目录正在使用中。"))?;
+                .map_err(|_| std::io::Error::other("umi 数据目录正在使用中。"))?;
             app.manage(owner);
             if upgrade {
                 upgrade::prepare(app, &folder)?;
@@ -249,6 +253,7 @@ pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry
             desktop::desktop_shortcut,
             desktop::desktop_notifications,
             desktop::desktop_schedule,
+            desktop::choose_tool_folder,
             tool_command,
             job_command,
             sync_scheduler,
@@ -275,6 +280,6 @@ pub fn context() -> tauri::Context<tauri::Wry> {
 pub fn run() {
     builder(None)
         .build(context())
-        .expect("UMI 启动失败")
+        .expect("umi 启动失败")
         .run(desktop::run_event)
 }

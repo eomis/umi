@@ -93,11 +93,10 @@ bool umi_permission(bool request) {
     }
 }
 
-bool umi_notify(int64_t id, int64_t due, bool chinese) {
+void *umi_notify(int64_t id, int64_t due, bool chinese) {
     @autoreleasepool {
-        if (!umi_permission(false)) return false;
         UNMutableNotificationContent *content = [UNMutableNotificationContent new];
-        content.title = @"UMI";
+        content.title = @"umi";
         content.body = id ? (chinese ? @"有一条提醒到期了。" : @"A reminder is due.")
                           : (chinese ? @"多条提醒已到期，打开查看。" : @"Several reminders are due.");
         content.userInfo = @{@"date": @(id), @"due": @(due)};
@@ -110,6 +109,35 @@ bool umi_notify(int64_t id, int64_t due, bool chinese) {
             accepted = !error;
             dispatch_semaphore_signal(done);
         }];
-        return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && accepted;
+        // Release the database gate immediately after submitting the request.
+        // Rust consumes this retained block once on the same reminder thread.
+        bool (^result)(void) = ^bool {
+            return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0 && accepted;
+        };
+        return (__bridge_retained void *)result;
     }
+}
+
+bool umi_notification_result(void *ticket) {
+    @autoreleasepool {
+        bool (^result)(void) = (__bridge_transfer bool (^)(void))ticket;
+        return result();
+    }
+}
+
+#import <AppKit/AppKit.h>
+
+int32_t umi_choose_folder(void *owner, uint16_t *out, size_t capacity) {
+    (void)owner;
+    if (![NSThread isMainThread]) return -1;
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.allowsMultipleSelection = NO;
+    panel.canCreateDirectories = YES;
+    if ([panel runModal] != NSModalResponseOK) return 0;
+    NSString *path = panel.URL.path;
+    if (!path.length || path.length > capacity) return -1;
+    [path getCharacters:out range:NSMakeRange(0, path.length)];
+    return (int32_t)path.length;
 }

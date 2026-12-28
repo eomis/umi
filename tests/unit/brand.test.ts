@@ -44,3 +44,12 @@ it('Windows 图标包含六档尺寸且目录与 PNG 大小相符', () => {
   })
   expect(sizes).toEqual([16, 24, 32, 48, 64, 256])
 })
+
+it('uses the same lowercase name in both languages, the wordmark and the native shell', () => {
+  const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
+  for (const lang of ['en', 'zh-CN']) expect(json('src/i18n/' + lang + '.json').umi).toBe('umi')
+  const config = json('src-tauri/tauri.conf.json')
+  expect(config.productName).toBe('umi')
+  expect(config.app.windows[0].title).toBe('umi')
+  expect(readFileSync('public/umi-logo.svg', 'utf8')).toContain('<title>umi</title>')
+})

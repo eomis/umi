@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { Download, FolderOpen, Upload } from '@lucide/vue'
 import { collect, restore, type Preview } from './backup'
 import { desktop } from './native'
-import { locale, tr } from './i18n'
+import { tr } from './i18n'
 import { workspace } from './workspace'
 import Button from './ui/Button.vue'
 import Dialog from './ui/Dialog.vue'
+import RestorePreview from './RestorePreview.vue'
 
 const { writing, thinking, busy, jobs } = workspace()
 const blocked = computed(
@@ -19,7 +20,6 @@ const blocked = computed(
 const file = ref<HTMLInputElement>()
 const preview = ref<Preview>()
 const filename = ref('')
-const confirmed = ref(false)
 const working = ref(false)
 const saved = ref('')
 const failure = ref('')
@@ -79,7 +79,6 @@ function select() {
   const selected = file.value?.files?.[0]
   if (!selected || !file.value) return
   file.value.value = ''
-  confirmed.value = false
   saved.value = ''
   filename.value = selected.name
   return perform(async () => {
@@ -90,7 +89,7 @@ function select() {
 }
 function apply() {
   const token = preview.value?.token
-  if (!token || !confirmed.value || blocked.value) return
+  if (!token || working.value || blocked.value) return
   return perform(async () => {
     writing.value = true
     try {
@@ -142,66 +141,33 @@ function close() {
   <small role="status" v-if="working && !preview">{{ tr('backupWorking') }}</small>
   <small role="status" v-if="saved && !preview">{{ tr('backupSaved') }} {{ saved }}</small>
   <small class="danger" role="alert" v-if="failure && !preview">{{ failure }}</small>
+  <RestorePreview
+    v-if="preview && !restored && !restart"
+    :key="preview.token"
+    :preview="preview"
+    :filename="filename"
+    :working="working"
+    :blocked="blocked"
+    @confirm="apply"
+    @close="close"
+  />
   <Dialog
-    v-if="preview"
-    :title="restored ? tr('backupDone') : tr('backupConfirm')"
+    v-else-if="restored || restart"
+    :title="restored ? tr('backupDone') : tr('backupIncomplete')"
     :error="failure"
     @close="close"
   >
-    <div class="dbody">
-      <template v-if="restored">
-        <p>{{ tr('backupDoneInfo') }}</p>
-        <small>{{ saved }}</small>
-      </template>
-      <template v-else-if="!restart">
-        <b class="filename">{{ filename }}</b>
-        <p>
-          {{ new Date(preview.created * 1000).toLocaleString(locale) }} · {{ tr('backupSchema') }}
-          {{ preview.schema }}
-        </p>
-        <p>
-          {{ tr('chat') }} {{ preview.messages }} · {{ tr('tasks') }} {{ preview.tasks }} ·
-          {{ tr('backupDrafts') }} {{ preview.drafts }}
-        </p>
-        <p>{{ tr('backupOverwrite') }}</p>
-        <small>{{ tr('backupSafety') }}</small>
-        <label class="confirm"
-          ><input type="checkbox" v-model="confirmed" :disabled="working" />{{
-            tr('backupTrust')
-          }}</label
-        >
-      </template>
+    <div v-if="restored" class="dbody">
+      <p>{{ tr('backupDoneInfo') }}</p>
+      <small>{{ saved }}</small>
     </div>
     <footer class="dfoot">
-      <Button v-if="restored || restart" variant="primary" @click="close">{{
-        tr('backupReload')
-      }}</Button>
-      <template v-else>
-        <Button :disabled="working" @click="close">{{ tr('cancel') }}</Button>
-        <Button variant="primary" :disabled="!confirmed || blocked || working" @click="apply">{{
-          working ? tr('backupWorking') : tr('backupReplace')
-        }}</Button>
-      </template>
+      <Button variant="primary" @click="close">{{ tr('backupReload') }}</Button>
     </footer>
   </Dialog>
 </template>
 <style scoped>
 input[hidden] {
   display: none;
-}
-.filename {
-  overflow-wrap: anywhere;
-}
-.dbody label.confirm {
-  display: flex;
-  flex-direction: row;
-  gap: 9px;
-  align-items: center;
-}
-.confirm input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  accent-color: var(--ink);
 }
 </style>

@@ -3,7 +3,7 @@ import './umi-motion.css'
 import type { Motion } from '../activity'
 withDefaults(defineProps<{ motion?: Motion; size?: number; alt?: string; wordmark?: boolean }>(), {
   size: 40,
-  alt: 'UMI',
+  alt: 'umi',
 })
 </script>
 <template>

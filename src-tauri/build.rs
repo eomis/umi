@@ -8,7 +8,7 @@ fn main() {
         .arg(out)
         .status()
         .expect("Node.js is required at build time");
-    assert!(status.success(), "Run npm ci before compiling UMI");
+    assert!(status.success(), "Run npm ci before compiling umi");
     tauri_build::build()
 }
 

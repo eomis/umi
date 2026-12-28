@@ -1,4 +1,4 @@
-# UMI 桌面设计与升级
+# umi 桌面设计与升级
 
 [English](design.md) · **简体中文**
 
@@ -6,19 +6,19 @@
 
 [Dot 的对话和事项示例](https://chatgpt.com/features/dots/)将需要人回应的事放进对话。[MacStories 的桌面截图](https://www.macstories.net/stories/openais-dots-a-first-look/)里，窄导航为交流留出空间，近期活动可以展开。[Muse 设计团队](https://muse.ai/blog/how-we-designed-muse)说明了连续输入时用气泡区分想法的原因，也展示了从头像查看工作状态的操作。
 
-[Kin 团队](https://mykin.ai/resources/the-design-that-remembers-you)把同一个识别图案延续到动效和界面。[Dia 团队](https://browsercompany.substack.com/p/the-strategy-behind-dias-design)强调尽量消除重复入口。[Lindy](https://www.lindy.ai/product) 的每日简报把日程和待处理项放在一起。UMI 取前两者的设计思路，沿用对话内的待处理摘要，暂不自动推送晨报。
+[Kin 团队](https://mykin.ai/resources/the-design-that-remembers-you)把同一个识别图案延续到动效和界面。[Dia 团队](https://browsercompany.substack.com/p/the-strategy-behind-dias-design)强调尽量消除重复入口。[Lindy](https://www.lindy.ai/product) 的每日简报把日程和待处理项放在一起。umi 取前两者的设计思路，沿用对话内的待处理摘要，暂不自动推送晨报。
 
-- 窄栏保留图标和文字，点「最近」展开置顶与近期事项。侧栏常驻，底部齿轮打开设置。对话顶栏正中只放乌米头像，右侧保留铃铛。设置页保留较宽的文字导航。
+- 窄栏保留图标和文字，点「最近」展开置顶与近期事项。侧栏常驻，底部齿轮打开设置。对话顶栏正中只放 umi 头像，右侧保留铃铛。设置页保留较宽的文字导航。
 - 主对话里的每段输入单独排版。时间在鼠标停留时显示，摘要里的每个决定都能直接打开事项。点顶栏右侧的铃铛查看提醒、新结果和未完成请求。数字只来自本机记录。
 - 事项详情延续异步评论。作者、时间、产出和处理记录保留在上下文里。对话中的输入框和事项的评论草稿各自独立。
 
 ## 视觉资产
 
-- 乌米是一只实心黑猫。两只耳朵略有高低，只有两颗白色豆豆眼。字标用于首次打开和宽侧栏，头像用于对话、摘要、事项评论和设置。用户和自定义 Agent 保留各自身份。
+- umi 是一只实心黑猫。两只耳朵略有高低，只有两颗白色豆豆眼。字标用于首次打开和宽侧栏，头像用于对话、摘要、事项评论和设置。用户和自定义 Agent 保留各自身份。
 - `public/umi.svg` 是桌面图标，`umi-logo.svg` 是组合字标，`umi-mark.svg` 是透明头像。小尺寸使用放大眼睛的 `umi-mark-compact.svg`，侧栏未选中时用 `umi-nav.svg`。修改轮廓时需同步 `src/ui/UmiMark.vue` 的动画路径并运行品牌测试。
 - 在装有 librsvg 的 macOS 上运行 `npm run icons`，用 `rsvg-convert` 和系统的 `iconutil` 生成小尺寸图标、PNG、ICO 和 ICNS。常规构建直接使用生成好的资源。对照[截图](preview.zh-CN.md)检查首次进入、侧栏、顶栏、评论和设置。
 - `src/ui/tokens.css` 集中管理界面色彩与阴影。杏橙色只用于待处理数字、选中标记和今日下划线等小面积提示。
-- 能力边界见[架构](architecture.zh-CN.md)。参考产品具备的后台执行或多会话能力并不代表 UMI 已具备。
+- 能力边界见[架构](architecture.zh-CN.md)。参考产品具备的后台执行或多会话能力并不代表 umi 已具备。
 
 用户消息用 `#EBEBEB` 搭配 `#222222`，主按钮用 `#262626` 搭配白字。示例和正式界面共用一套颜色。旧版的本机配色偏好不再读取，保留原值以便回退。头像和昵称在「设置 → 个人与权限」里修改。头像保存在本机，手动[导出备份](backups.zh-CN.md)时会随文件保存。
 
@@ -30,6 +30,12 @@
 
 1. 完全退出旧应用并备份原数据。新应用标识是 `app.umi.desktop`。打开前检查旧版锁，遇到占用或导入失败时停止启动，避免打开一份空白库。
 2. `src-tauri/src/upgrade.rs` 在创建窗口前使用 SQLite 在线备份读取包含 WAL 的一致快照。新库存在时跳过导入。两个版本的数据库之后独立演进，旧应用保留的记录不会跟随新版修改。
-3. 对已知默认路径，macOS 尝试保留 WebKit 的本地存储及对应来源信息，Windows 尝试保留 WebView2 的 Local Storage。不会替换已存在的新配置目录。`src/prefs.ts` 只迁移旧前缀，优先保留 UMI 现有键。非标准路径可能需要重新选择模型。示例模式不执行前端偏好迁移。
+3. 对已知默认路径，macOS 尝试保留 WebKit 的本地存储及对应来源信息，Windows 尝试保留 WebView2 的 Local Storage。不会替换已存在的新配置目录。`src/prefs.ts` 只迁移旧前缀，优先保留 umi 现有键。非标准路径可能需要重新选择模型。示例模式不执行前端偏好迁移。
 4. 全新安装使用新的系统凭据标识。升级安装通过标记继续使用原凭据位置，无需导出密钥。对同一地址修改或删除凭据会影响旧版。系统可能重新请求授权。
 5. 事项编号显示为 `U-001`。数据库里的数字主键保持不变，搜索兼容原来的 `M-001`。不批量改写用户历史原文。
+
+## 交互验收
+
+每项新功能在实现前先定义用户动作、可观察的验收结果和失败恢复路径。选择日历文件后先展示有效与跳过数量，取消后日程不变。恢复前需确认信任文件。工具超时后先核对目标再重试。
+
+在 /ui 的[组件库](../src/ui/Gallery.vue)用合成数据检查状态。ReviewCheck 将布尔值绑定到带标签的复选框。CalendarPreview 显示每条日程的本地时间和标题，导入窗口按新增、重复两组展示并汇总数量。ToolOutput 展示纯文本和可选计数单位。调用方负责权限、持久化和焦点管理。差异主题色与加减号配合使用。

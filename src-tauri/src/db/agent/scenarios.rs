@@ -225,23 +225,115 @@ fn worker_receives_discussion_but_not_queue_history_or_echoed_drafts() {
 }
 
 #[test]
-fn local_overview_prioritizes_dates_then_pins() {
-    let db = local();
-    for i in 0..5 {
-        apply(&db, json!({"kind":"create","title":format!("事项{i}")}));
+fn overview_uses_the_same_receipt_as_the_click_test_and_survives_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("overview.sqlite3");
+    let db = Store::open(&path).unwrap();
+    // Playwright replays the same inputs and renders this exact serialized
+    // response. Only timestamps, elapsed time and provider labels vary.
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/overview.json")).unwrap();
+    let mut input = 0;
+    for action in fixture["actions"].as_array().unwrap() {
+        input = apply(&db, action.clone());
     }
+    db.run(Input::Chat(input), |_| panic!("local overview"))
+        .unwrap();
+    let before = json!(db.read().unwrap());
+    let mut answer = before["messages"][1].clone();
+    answer.as_object_mut().unwrap().remove("created");
+    for field in ["elapsed", "source"] {
+        answer["run"].as_object_mut().unwrap().remove(field);
+    }
+    assert_eq!(answer, fixture["answer"]);
+    let mut live = before["review"].clone();
+    assert_eq!(live["order"], fixture["order"]);
+    assert_eq!(live["validThrough"], fixture["validThrough"]);
+    live.as_object_mut().unwrap().remove("validThrough");
+    live.as_object_mut().unwrap().remove("order");
+    assert_eq!(live, answer["run"]["overview"]);
     apply(
         &db,
-        json!({"kind":"date","task":1,"category":"截止","title":"交稿","day":"2020-01-01","time":"08:00"}),
+        json!({"kind":"edit","id":1,"revision":2,"title":"资料已交付","status":"done"}),
     );
+    apply(&db, json!({"kind":"remove","id":3,"entity":"date"}));
+    drop(db);
+    let db = Store::open(&path).unwrap();
+    let after = json!(db.read().unwrap());
+    assert_eq!(after["messages"], before["messages"]);
+    assert_eq!(after["review"]["pending"], 3);
+    assert_eq!(after["review"]["overdue"], 0);
+    assert_eq!(after["review"]["items"][0]["id"], 4);
+    db.lock()
+        .unwrap()
+        .execute("UPDATE receipts SET prior_fields=NULL", [])
+        .unwrap();
+    let old = json!(db.read().unwrap());
+    assert!(old["messages"][1]["run"].get("overview").is_none());
+}
+
+#[test]
+fn overview_keeps_future_deadlines_and_refreshes_at_the_next_transition() {
+    let db = local();
+    for i in 1..=4 {
+        apply(&db, json!({"kind":"create","title":format!("事项{i}")}));
+    }
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            "UPDATE tasks SET updated=10,pinned=(id=2);
+             INSERT INTO dates(task,title,day,time,kind,acknowledged) VALUES
+              (1,'已确认截止','2098-02-01','09:00','截止',1),
+              (2,'同一时间的会议','2098-02-01','09:00','日程',0),
+              (3,'提醒','2098-01-01','08:00','提醒',0),
+              (3,'随后截止','2098-01-01','10:00','截止',1),
+              (4,'已确认会议','2098-01-01','09:00','日程',1);",
+        )
+        .unwrap();
+    let w = json!(db.read().unwrap());
+    assert_eq!(w["review"]["order"], json!([3, 1, 2, 4]));
+    assert_eq!(w["review"]["items"][0]["date"]["kind"], "提醒");
+    assert_eq!(w["review"]["items"][1]["date"]["kind"], "截止");
+    // Even a second date on one task must trigger a fresh order when due.
+    assert_eq!(w["review"]["validThrough"], "2098-01-01T10:00");
+    assert_eq!(w["review"]["overdue"], 0);
+}
+
+#[test]
+fn local_overview_prioritizes_dates_then_pins() {
+    let db = local();
+    for i in 1..=7 {
+        apply(&db, json!({"kind":"create","title":format!("事项{i}")}));
+    }
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            "UPDATE tasks SET updated=10,pinned=(id=1);
+         UPDATE tasks SET updated=20 WHERE id=2;
+         UPDATE tasks SET archived=1 WHERE id=7;
+         UPDATE tasks SET status='active' WHERE id=6;
+         INSERT INTO dates(task,title,day,time,kind,acknowledged) VALUES
+            (1,'确认','2020-01-02','10:00','提醒',1),
+            (3,'回访','2020-01-02','10:00','跟进',1),
+            (4,'已过期安排','2020-01-02','10:00','日程',0),
+            (5,'早提醒','2019-01-01','10:00','提醒',0),
+            (5,'已确认截止','2020-01-01','11:00','截止',1);",
+        )
+        .unwrap();
     db.run(note(&db, "What needs my attention?"), |_| {
         panic!("local overview")
     })
     .unwrap();
-    let w = db.read().unwrap();
-    let reply = &w.messages.last().unwrap().body;
-    assert!(reply.starts_with("有 5 件事等你处理。\nU-001"));
-    assert_eq!(reply.lines().count(), 4);
+    let w = json!(db.read().unwrap());
+    assert_eq!(w["review"]["order"], json!([5, 1, 2, 4, 3]));
+    assert!(w["review"]["validThrough"].is_null());
+    assert_eq!(w["review"]["items"][0]["date"]["time"], "11:00");
+    assert_eq!(w["review"]["items"][1]["reason"], "pinned");
+    assert_eq!(w["review"]["items"][2]["reason"], "recent");
+    assert_eq!(
+        w["messages"][1]["body"],
+        "有 5 件事等你处理。其中 1 件已逾期。另有 1 件正在进行。"
+    );
 }
 
 #[test]
@@ -274,4 +366,29 @@ fn draft_continuation_rejects_a_different_task_before_worker_dispatch() {
     assert_eq!(calls, 1);
     let w = db.read().unwrap();
     assert!(w.docs.is_empty() && w.comments.is_empty() && w.tasks.iter().all(|t| t.revision == 1));
+}
+
+#[test]
+fn paused_followup_is_absent_from_overview_but_reminders_still_count() {
+    let db = local();
+    apply(&db, json!({"kind":"create","title":"follow-up"}));
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            "UPDATE tasks SET status='mine', followup_paused=1;
+ INSERT INTO dates(task,title,day,time,kind) VALUES
+ (1,'follow','2020-01-01','09:00','跟进'),
+ (1,'remind','2020-01-02','09:00','提醒');",
+        )
+        .unwrap();
+    let kind = || {
+        serde_json::to_value(db.read().unwrap()).unwrap()["review"]["items"][0]["date"]["kind"]
+            .clone()
+    };
+    assert_eq!(kind(), "提醒");
+    apply(
+        &db,
+        json!({"kind":"followup","id":1,"revision":1,"paused":false}),
+    );
+    assert_eq!(kind(), "跟进");
 }

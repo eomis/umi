@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { reminderPlan, reminderTarget } from '../../src/attention'
+import { dueEntries, reminderPlan, reminderTarget } from '../../src/attention'
 import { empty } from '../../src/domain'
 import { story } from '../../src/example'
 
@@ -48,4 +48,30 @@ it('routes a click using current data, including a completed check-in and stale 
   expect(reminderTarget(data, 32, due)).toEqual({ kind: 'task', id: 3 })
   for (const id of [0, 100]) expect(reminderTarget(data, id, due)).toEqual({ kind: 'inbox' })
   expect(reminderTarget(data, 31, due + 60)).toEqual({ kind: 'inbox' })
+})
+
+it('the bell and desktop plan pause only linked follow-ups and preserve overdue dates', () => {
+  const data = empty()
+  const task = {
+    ...story().tasks[0]!,
+    id: 1,
+    status: 'active' as const,
+    archived: false,
+    followupPaused: true,
+  }
+  data.tasks = [task, { ...task, id: 2, followupPaused: false }]
+  data.dates = [
+    { ...date, id: 1, kind: '跟进', task: 1 },
+    { ...date, id: 2, kind: '提醒', task: 1 },
+    { ...date, id: 3, kind: '截止', task: 1 },
+    { ...date, id: 4, kind: '跟进', task: 2 },
+    { ...date, id: 5, kind: '跟进', task: null },
+  ]
+  const check = (ids: number[]) => {
+    expect(reminderPlan(data).map((d) => d.id)).toEqual(ids)
+    expect(dueEntries(data, new Date(2026, 4, 2, 9, 30)).map((d) => d.id)).toEqual(ids)
+  }
+  check([2, 3, 4, 5])
+  task.followupPaused = false
+  check([1, 2, 3, 4, 5])
 })

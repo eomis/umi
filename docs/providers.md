@@ -2,7 +2,7 @@
 
 **English** · [简体中文](providers.zh-CN.md)
 
-In **Settings → Connections**, choose a single source for the main assistant. UMI owns storage, context selection, permissions and recovery. A detected tool remains inactive until selected. Model listings do not prove account access.
+In **Settings → Connections**, choose a single source for the main assistant. umi owns storage, context selection, permissions and recovery. A detected tool remains inactive until selected. Model listings do not prove account access.
 
 | Source         | Requirements and behavior                                                                                                                                                                                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,10 +23,10 @@ Keys are scoped to a normalized address in the system credential store. Do not p
 
 ## Checking a failed call
 
-**Settings → Connections → Calls and usage** starts off. Turn it on before reproducing a problem and refresh after the call ends. It covers the main assistant, delegates and scheduled model calls through the provider adapters. A reply can still fail content validation. Retries are separate calls and may incur charges. Check the original task before retrying. A timeout can leave work running upstream. UMI keeps the selected provider.
+**Settings → Connections → Connection diagnostics** opens the recording switch. Recording is off by default. Turn it on before reproducing a problem and refresh after the call ends. Choose **More → Clear** to keep recording with an empty list. Collapsing the section keeps your recording preference. It covers the main assistant, delegates and scheduled model calls through the provider adapters. A reply can still fail content validation. Retries are separate calls and may incur charges. Check the original task before retrying. A timeout can leave work running upstream. umi keeps the selected provider.
 
 The process keeps up to 50 completed attempts in memory, newest first. Entries include the adapter, configured model ID (possibly private), completion time, elapsed time, a fixed outcome category and reported usage. They exclude URLs, executable paths, credentials, request and reply bodies, account data and raw errors. Clear also excludes calls already in flight. Turning recording off clears the list. Restarting resets it. This control covers the diagnostic list only. Workspace messages and task receipts have their own retention rules.
 
-- Compatible API replies can report prompt and completion tokens. Ollama can report prompt evaluation and generation counts. JSON print tools can report input and output tokens and total USD cost. UMI reads only those fields when present. Cache accounting can differ and costs may differ from the invoice. The Codex final message file provides no token breakdown.
+- Compatible API replies can report prompt and completion tokens. Ollama can report prompt evaluation and generation counts. JSON print tools can report input and output tokens and total USD cost. umi reads only those fields when present. Cache accounting can differ and costs may differ from the invoice. The Codex final message file provides no token breakdown.
 - Codex quota windows are a separate, on-demand snapshot. Refresh after sign-in or a reset. Claude checks sign-in. CodeBuddy checks local help and may report the previous call status. Missing fields stay unavailable.
 - An HTTP connection test reads up to 500 model names. Some gateways omit aliases or block listing. For authentication errors, check the saved key or local sign-in. For timeouts, restore service or check the local process, test again, then manually retry with the intended model.

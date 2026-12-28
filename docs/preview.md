@@ -1,4 +1,4 @@
-# UMI desktop tour
+# umi desktop tour
 
 **English** · [简体中文](preview.zh-CN.md)
 

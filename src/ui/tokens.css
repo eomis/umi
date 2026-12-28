@@ -18,6 +18,10 @@
   --fill-hover: #404040;
   --signal: #ffa565;
   --danger: #a63e32;
+  --diff-removed-bg: #fff0ea;
+  --diff-removed-text: #85320b;
+  --diff-added-bg: #edf7ee;
+  --diff-added-text: #195f38;
   --control-radius: 12px;
   --focus: #666;
   --focus-ring: #20202016;

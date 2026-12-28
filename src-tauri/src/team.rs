@@ -1,5 +1,5 @@
 //! The user names a worker or opts that worker into routing. A worker sees one task only.
-//! The second provider receives the task, never UMI's chat history or global preferences.
+//! The second provider receives the task, never umi's chat history or global preferences.
 use crate::{db::Draft, provider::Provider};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

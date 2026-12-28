@@ -17,7 +17,12 @@ use tauri::{
 extern "C" {
     fn umi_shortcut(window: *mut std::ffi::c_void, enabled: bool) -> bool;
     fn umi_permission(request: bool) -> bool;
+    #[cfg(windows)]
     fn umi_notify(id: i64, due: i64, chinese: bool) -> bool;
+    #[cfg(target_os = "macos")]
+    fn umi_notify(id: i64, due: i64, chinese: bool) -> *mut std::ffi::c_void;
+    #[cfg(target_os = "macos")]
+    fn umi_notification_result(ticket: *mut std::ffi::c_void) -> bool;
 }
 
 const TRAY: &str = "umi-resident";
@@ -133,15 +138,15 @@ pub fn desktop_tray(app: AppHandle, enabled: bool, chinese: bool) -> Result<(), 
         return Ok(());
     }
     let item = |id, text| MenuItem::with_id(&app, id, text, true, None::<&str>).map_err(|_| ());
-    let open = item("umi.show", if chinese { "显示 UMI" } else { "Show UMI" })?;
-    let quit = item("umi.quit", if chinese { "退出 UMI" } else { "Quit UMI" })?;
+    let open = item("umi.show", if chinese { "显示 umi" } else { "Show umi" })?;
+    let quit = item("umi.quit", if chinese { "退出 umi" } else { "Quit umi" })?;
     let menu = Menu::with_items(&app, &[&open, &quit]).map_err(|_| ())?;
     if let Some(tray) = app.tray_by_id(TRAY) {
         return tray.set_menu(Some(menu)).map_err(|_| ());
     }
     TrayIconBuilder::with_id(TRAY)
         .icon(app.default_window_icon().ok_or(())?.clone())
-        .tooltip("UMI")
+        .tooltip("umi")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .build(&app)
@@ -187,6 +192,7 @@ pub async fn desktop_shortcut(app: AppHandle, enabled: bool) -> Result<(), ()> {
 
 #[tauri::command]
 pub async fn desktop_notifications(
+    db: State<'_, crate::Db>,
     state: State<'_, Desktop>,
     enabled: bool,
     request: bool,
@@ -204,11 +210,11 @@ pub async fn desktop_notifications(
                 .await
                 .map_err(|_| ())?;
         if granted {
-            return state.reminders.start();
+            return state.reminders.start(db.inner().clone());
         }
     }
     #[cfg(not(any(target_os = "macos", windows)))]
-    let _ = request;
+    let _ = (db, request);
     Err(())
 }
 
@@ -219,4 +225,38 @@ pub fn desktop_schedule(
     chinese: bool,
 ) -> Result<(), ()> {
     state.reminders.update(dates, chinese)
+}
+
+// Keep this command synchronous on the UI thread. Choosing a directory only
+// fills the form. The user must still grant access and approve each write.
+#[tauri::command]
+pub fn choose_tool_folder(window: tauri::WebviewWindow) -> Result<Option<String>, ()> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map_err(|_| ())?.0;
+    #[cfg(not(windows))]
+    let _ = window;
+    #[cfg(target_os = "macos")]
+    let owner = std::ptr::null_mut();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        unsafe extern "C" {
+            fn umi_choose_folder(
+                owner: *mut std::ffi::c_void,
+                out: *mut u16,
+                capacity: usize,
+            ) -> i32;
+        }
+        let mut path = [0u16; 1024];
+        // Both implementations copy at most capacity UTF-16 units before returning.
+        let len = unsafe { umi_choose_folder(owner, path.as_mut_ptr(), path.len()) };
+        match len {
+            0 => Ok(None),
+            1..=1024 => String::from_utf16(&path[..len as usize])
+                .map(Some)
+                .map_err(|_| ()),
+            _ => Err(()),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err(())
 }

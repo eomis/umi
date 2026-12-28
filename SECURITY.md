@@ -8,7 +8,7 @@ Use **Security → Report a vulnerability** on GitHub if available. Otherwise, o
 
 ## Local data and model access
 
-The database, migration snapshots and WebView storage contain personal data. Protect your OS account and backups. UMI keeps API keys in the system credential store. Avoid entering credentials in chat, comments or memories.
+The database, migration snapshots and WebView storage contain personal data. Protect your OS account and backups. umi keeps API keys in the system credential store. Avoid entering credentials in chat, comments or memories.
 
 Only connect providers and executables you trust. A local CLI can contact a remote service. Requests can include prior context even after changing providers. A delegate can receive task text, comments, quotes and, when enabled, a previous result. The embedded Pi runtime runs in a separate process without a general-purpose shell tool. Process isolation alone does not provide an OS sandbox.
 

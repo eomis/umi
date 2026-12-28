@@ -2,14 +2,15 @@ import { dayKey, type CalendarEntry, type Workspace } from './domain'
 
 // Both the bell and native reminders use the same eligibility rules.
 function reminders(data: Workspace) {
-  const active = new Set(
-    data.tasks.filter((t) => !t.archived && t.status !== 'done').map((t) => t.id),
+  const active = new Map(
+    data.tasks.filter((t) => !t.archived && t.status !== 'done').map((t) => [t.id, t]),
   )
   return data.dates.filter(
     (d) =>
       ['提醒', '截止', '跟进'].includes(d.kind) &&
       !d.acknowledged &&
-      (d.task === null || active.has(d.task)),
+      (d.task === null ||
+        (active.has(d.task) && !(d.kind === '跟进' && active.get(d.task)?.followupPaused))),
   )
 }
 

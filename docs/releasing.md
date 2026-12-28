@@ -34,14 +34,14 @@ Tag pushes alone never publish. The read-only gate treats the tag as data, check
 
 With no Windows certificate configured, distribute the **unsigned** Desktop installer unchanged. Users may see a SmartScreen warning. The NSIS configuration disables downgrades.
 
-To require signing, configure the public repository variable `UMI_WINDOWS_CERT_SHA256` with the trusted signing certificate’s 64 hexadecimal SHA-256 digits. On a trusted Windows workstation, download `UMI-setup.exe` from the exact Desktop run. Use the Windows SDK and an installed code signing certificate with a trusted timestamp service. Keep the private key on the workstation or hardware token.
+To require signing, configure the public repository variable `UMI_WINDOWS_CERT_SHA256` with the trusted signing certificate’s 64 hexadecimal SHA-256 digits. On a trusted Windows workstation, download `umi-setup.exe` from the exact Desktop run. Use the Windows SDK and an installed code signing certificate with a trusted timestamp service. Keep the private key on the workstation or hardware token.
 
 ```powershell
-signtool sign /sha1 $env:CERT_THUMBPRINT /fd SHA256 /tr $env:TIMESTAMP_URL /td SHA256 UMI-setup.exe
-signtool verify /pa /v UMI-setup.exe
+signtool sign /sha1 $env:CERT_THUMBPRINT /fd SHA256 /tr $env:TIMESTAMP_URL /td SHA256 umi-setup.exe
+signtool verify /pa /v umi-setup.exe
 ```
 
-Transfer only the signed installer to the Mac and run `npm run release -- --windows-signed /path/to/UMI-setup.exe`. The [PE comparison](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) permits only signing-related changes. CI requires [valid Authenticode](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature), the pinned certificate and a timestamp. A configured pin forbids unsigned fallback.
+Transfer only the signed installer to the Mac and run `npm run release -- --windows-signed /path/to/umi-setup.exe`. The [PE comparison](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) permits only signing-related changes. CI requires [valid Authenticode](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature), the pinned certificate and a timestamp. A configured pin forbids unsigned fallback.
 
 ## Recovery and updates
 

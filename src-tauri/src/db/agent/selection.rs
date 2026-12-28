@@ -229,7 +229,7 @@ pub(super) fn input(w: &Workspace, text: &str, scope: Option<i64>) -> String {
                         && !w.retired.contains(&m.id)
                         && !m.run.as_ref().is_some_and(|r| w.retired.contains(&r.input))
                         && scope.is_none_or(|id| m.task == Some(id))
-                        && author == if m.role == "user" { "我" } else { "UMI" }
+                        && author.eq_ignore_ascii_case(if m.role == "user" { "我" } else { "umi" })
                         && m.body.split("\n\n引用资料《").next() == Some(body)
                 })
         } else {

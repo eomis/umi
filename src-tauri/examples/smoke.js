@@ -3,7 +3,7 @@
 ;(() => {
   if (window.__umiSmoke) return window.__umiSmoke
   if (!window.__TAURI_INTERNALS__ || !document.querySelector('#app .intro'))
-    return 'waiting for UMI'
+    return 'waiting for umi'
   const stage = (value) => {
     window.__umiSmoke = value
   }
@@ -42,7 +42,7 @@
     await click('.sheet .dhead button')
     await click('#nav [data-nav=tasks]')
     await click('.work .bar .primary')
-    fill(await wait('dialog input'), 'UMI test')
+    fill(await wait('dialog input'), 'umi test')
     await click('dialog [type=submit]:not(:disabled)')
     fill(await wait('dialog.detail textarea'), 'IPC round trip')
     await click('dialog.detail [type=submit]:not(:disabled)')

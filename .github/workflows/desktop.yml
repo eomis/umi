@@ -79,10 +79,10 @@ jobs:
       - name: Package macOS test build
         if: runner.os == 'macOS'
         run: |
-          app=src-tauri/target/release/bundle/macos/UMI.app
+          app=src-tauri/target/release/bundle/macos/umi.app
           test -x "$app/Contents/MacOS/umi"
           mkdir -p artifacts
-          ditto -c -k --keepParent "$app" "artifacts/UMI-macOS-$RUNNER_ARCH.zip"
+          ditto -c -k --keepParent "$app" "artifacts/umi-macOS-$RUNNER_ARCH.zip"
       - name: Collect Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -92,7 +92,7 @@ jobs:
             throw 'Expected one nonempty Windows installer'
           }
           New-Item -ItemType Directory -Path artifacts
-          Copy-Item $files[0].FullName artifacts/UMI-setup.exe
+          Copy-Item $files[0].FullName artifacts/umi-setup.exe
       - name: Save desktop build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

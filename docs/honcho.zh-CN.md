@@ -2,7 +2,7 @@
 
 [English](honcho.md) · **简体中文**
 
-UMI 0.6 让主模型在原本的回复中顺带提取观察，由本机负责跨日归纳、更新和检索。用户不需要部署新服务，也不需要第二个模型。选择远程模型时，原有对话请求仍会发往该服务商。只有「仅记录」时不会调用模型，此时也不会自动学习。
+umi 0.6 让主模型在原本的回复中顺带提取观察，由本机负责跨日归纳、更新和检索。用户不需要部署新服务，也不需要第二个模型。选择远程模型时，原有对话请求仍会发往该服务商。只有「仅记录」时不会调用模型，此时也不会自动学习。
 
 ## Honcho 如何学习
 
@@ -11,7 +11,7 @@ UMI 0.6 让主模型在原本的回复中顺带提取观察，由本机负责跨
 1. 消息有作者、会话和目标对象。`src/deriver/prompts.py` 标出目标本人说过的话和其他人的上下文。Deriver 批量调用模型提取明确事实，并把引用序号解析回消息 ID。
 2. `src/crud/representation.py` 负责写入结论和嵌入，按语义、最近记录和推导关系组织可取用的内容。观察者与被观察者分开，允许不同关系持有不同视角。参见 [Reasoning](https://honcho.dev/docs/v3/documentation/core-concepts/reasoning)。
 3. [Dreaming](https://honcho.dev/docs/v3/documentation/features/advanced/dreaming) 是实验性的周期整理机制。`src/dreamer/specialists.py` 分别组织演绎、归纳和简短人物摘要的更新。归纳提示要求至少两条来源，按来源数指导置信等级。这是提示词约束，不代表准确率。冲突和过时内容需要额外判断。
-4. [Peer Card](https://honcho.dev/docs/v3/documentation/features/advanced/peer-card) 让常用信息保持精简。详细依据仍保留在结论和消息层。UMI 目前以可编辑的偏好和协作约定表达用户画像，没有独立的人格评分或人物摘要。
+4. [Peer Card](https://honcho.dev/docs/v3/documentation/features/advanced/peer-card) 让常用信息保持精简。详细依据仍保留在结论和消息层。umi 目前以可编辑的偏好和协作约定表达用户画像，没有独立的人格评分或人物摘要。
 
 ## 服务边界实验
 
@@ -31,7 +31,7 @@ env -i PATH=/usr/bin:/bin HOME="$D" PYTHONPATH="$D/src" "$D/env/bin/python" -B e
 cargo test --manifest-path src-tauri/Cargo.toml --locked --lib db::memory
 ```
 
-## UMI 的实现
+## umi 的实现
 
 - [主模型协议](../src-tauri/src/harness.rs)区分明确偏好和行为观察。主对话每次最多提出一条。只有用户原话可以成为依据。事项评论、协作 Agent、仅记录和本机统计不贡献观察。兼容旧响应时，缺失分类字段的旧式记忆提议沿用直接写入规则。
 - [本机观察](../src-tauri/src/db/memory/patterns.rs)按类别、规范化短句和消息的本机日期去重。短句至少四个字符，需与原话有词组交集。近 90 个自然日内三个不同日期才转成按需记忆。此阈值是首版设计选择，尚无统计校准。候选过期后不展示，重启或写入新观察时清理。关闭学习会暂停新增和自动更新，保留现有记录。

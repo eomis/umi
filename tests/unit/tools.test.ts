@@ -1,5 +1,13 @@
 import { it, expect } from 'vitest'
-import { grantsForSave, noGrants, permitted, skillAgents, toolError } from '../../src/tools'
+import {
+  createAction,
+  grantCreate,
+  grantsForSave,
+  noGrants,
+  permitted,
+  skillAgents,
+  toolError,
+} from '../../src/tools'
 import type { Worker } from '../../src/domain'
 
 it('starts disabled, drops unused paths and distinguishes discovery from calling', () => {
@@ -30,8 +38,28 @@ it('offers only local Ollama models and explicitly enabled, connected agents', (
     ],
   )
   expect(list).toEqual([
-    { agent: 'UMI', model: 'local', role: '' },
+    { agent: 'umi', model: 'local', role: '' },
     { agent: 'Editor', model: 'local', role: 'Revise' },
   ])
   expect(toolError('unexpected service detail')).not.toContain('unexpected')
+})
+
+it('allows only new files for a proposal and preserves existing grants', () => {
+  const initial = noGrants()
+  const allowed = grantCreate(initial, ' /work/notes ')
+  expect(allowed).toEqual({ ...initial, root: '/work/notes', create: true })
+  const existing = {
+    ...initial,
+    read: true,
+    root: '/work/read',
+    endpoint: 'http://127.0.0.1:8765/mcp',
+    allow: ['echo'],
+  }
+  expect(grantCreate(existing, '/other')).toEqual({ ...existing, create: true })
+  expect(existing.create).toBe(false)
+})
+it('preserves the exact source, path, and body when preparing a file', () => {
+  const proposal = { path: 'a draft.md', body: 'line 1\n line 2\n', source: 4 }
+  expect(createAction(proposal)).toMatchObject({ kind: 'create', ...proposal })
+  expect(createAction({ path: 'manual.md', body: 'x' }).kind).toBe('create')
 })

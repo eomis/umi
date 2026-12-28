@@ -60,7 +60,7 @@ fn enable(tools: &Tools, grants: Grants) {
 fn preview(tools: &Tools, action: Action) -> Result<Value> {
     tools.dispatch(Command::Preview {
         task: 1,
-        revision: 1,
+        revision: tools.db.read().unwrap().tasks[0].revision,
         policy: 1,
         action,
     })
@@ -78,6 +78,8 @@ fn create() -> Action {
     Action::Create {
         path: "out.md".into(),
         body: "sample content\n".into(),
+        source: None,
+        language: receipt::Language::Chinese,
     }
 }
 
@@ -152,8 +154,18 @@ fn approval_is_single_use_and_output_is_not_in_history() {
     );
     let log = history(&tools);
     assert_eq!(log[0]["state"], "succeeded");
-    assert_eq!(log[1]["digest"], log[3]["digest"]);
-    assert_eq!(log[1]["bytes"], 15);
+    assert!(log[1]["digest"].is_null());
+    assert!(log[1]["bytes"].is_null());
+    assert_eq!(log[3]["digest"].as_str().unwrap().len(), 64);
+    assert_eq!(log[3]["bytes"], 15);
+    assert_eq!(log[3]["target"], "out.md");
+    assert!(!log.to_string().contains(root.path().to_str().unwrap()));
+    let records = tools.db.read().unwrap();
+    assert_eq!(records.comments.len(), 1);
+    assert_eq!(records.comments[0].body, "已创建 out.md · 执行 #1");
+    assert_eq!(records.comments[0].role, "assistant");
+    assert_eq!(records.tasks[0].revision, 2);
+    assert!(records.pending.is_empty());
     assert_eq!(log[2]["reason"], "exists");
     assert!(!log.to_string().contains("sample content"));
     assert!(!log.to_string().contains(read["ticket"].as_str().unwrap()));
@@ -222,7 +234,15 @@ fn task_change_or_restart_invalidates_work_and_forgets_grants() {
         .unwrap();
     assert_eq!(approve(&tools, &view), Err(Error::Stale));
     assert_eq!(history(&tools)[0]["state"], "cancelled");
-    assert_eq!(preview(&tools, create()), Err(Error::Stale));
+    assert_eq!(
+        tools.dispatch(Command::Preview {
+            task: 1,
+            revision: 1,
+            policy: 1,
+            action: create()
+        }),
+        Err(Error::Stale)
+    );
     let view = tools
         .dispatch(Command::Preview {
             task: 1,
@@ -528,6 +548,7 @@ fn cancelling_during_handshake_blocks_the_next_request() {
     );
     worker.join().unwrap();
     assert_eq!(history(&tools)[0]["state"], "cancelled");
+    assert_eq!(history(&tools)[0]["reason"], "stopped");
 }
 
 #[test]
@@ -650,4 +671,124 @@ fn each_file_permission_is_separate_and_closed_tasks_remain_read_only() {
         Err(Error::Stale)
     );
     assert_eq!(history(&tools)[0]["state"], "cancelled");
+}
+
+fn draft(tools: &Tools) {
+    tools
+        .db
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "
+      INSERT INTO tasks(title,status) VALUES('Other','active');
+      INSERT INTO comments(task,body) VALUES(1,'prepare a file');
+      INSERT INTO docs(title,body,kind,task) VALUES('out.md','sample draft','文档',1);
+      INSERT INTO receipts(comment,task,document,source,elapsed,outcome,revision)
+        VALUES(1,1,1,'fixture',10,'prepare_file',0);
+      INSERT INTO comments(task,body,role,receipt) VALUES(1,'draft ready','assistant',1);
+    ",
+        )
+        .unwrap();
+}
+fn draft_action(source: i64) -> Action {
+    Action::Create {
+        path: "out.md".into(),
+        body: "sample draft".into(),
+        source: Some(source),
+        language: receipt::Language::English,
+    }
+}
+#[test]
+fn proposed_files_require_a_matching_draft_and_explicit_confirmation() {
+    let root = temp();
+    let tools = fixture();
+    enable(&tools, grants(&root));
+    draft(&tools);
+    for (task, source) in [(1, 1), (2, 2), (1, 999)] {
+        assert_eq!(
+            tools.dispatch(Command::Preview {
+                task,
+                revision: 1,
+                policy: 1,
+                action: draft_action(source)
+            }),
+            Err(Error::Stale)
+        );
+    }
+    let view = preview(&tools, draft_action(2)).unwrap();
+    assert_eq!(view["source"], 2);
+    assert_eq!(view["details"], "sample draft");
+    assert_eq!(history(&tools)[0]["target"], "");
+    assert!(!root.path().join("out.md").exists());
+    assert_eq!(tools.db.read().unwrap().comments.len(), 2);
+    tools
+        .dispatch(Command::Cancel {
+            id: view["id"].as_i64().unwrap(),
+        })
+        .unwrap();
+    assert_eq!(approve(&tools, &view), Err(Error::Stale));
+    assert_eq!(history(&tools)[0]["reason"], "");
+    assert!(!root.path().join("out.md").exists());
+    let view = preview(&tools, draft_action(2)).unwrap();
+    let output = approve(&tools, &view).unwrap();
+    assert_eq!(output["name"], "out.md");
+    assert_eq!(output["path"], root.path().join("out.md").to_str().unwrap());
+    assert_eq!(output["comment"], 3);
+    assert_eq!(approve(&tools, &view), Err(Error::Stale));
+    let ws = tools.db.read().unwrap();
+    assert_eq!(ws.comments.len(), 3);
+    assert_eq!(ws.comments[2].task, 1);
+    assert_eq!(ws.comments[2].body, "Created out.md · Run #2 · Comment #2");
+    assert!(ws.pending.is_empty());
+    assert!(ws.jobs.is_empty());
+    assert_eq!(
+        fs::read_to_string(root.path().join("out.md")).unwrap(),
+        "sample draft"
+    );
+}
+#[test]
+fn changed_draft_invalidates_preview_even_without_a_task_edit() {
+    let root = temp();
+    let tools = fixture();
+    enable(&tools, grants(&root));
+    draft(&tools);
+    let view = preview(&tools, draft_action(2)).unwrap();
+    tools
+        .db
+        .lock()
+        .unwrap()
+        .execute("UPDATE docs SET body='changed' WHERE id=1", [])
+        .unwrap();
+    assert_eq!(approve(&tools, &view), Err(Error::Stale));
+    assert!(!root.path().join("out.md").exists());
+    assert_eq!(preview(&tools, draft_action(2)), Err(Error::Stale));
+    assert_eq!(tools.db.read().unwrap().comments.len(), 2);
+}
+
+#[test]
+fn successful_write_survives_receipt_failure_without_replaying() {
+    for (table, operation) in [
+        ("comments", "INSERT"),
+        ("history", "INSERT"),
+        ("tool_runs", "UPDATE OF digest"),
+    ] {
+        let root = temp();
+        let tools = fixture();
+        enable(&tools, grants(&root));
+        let view = preview(&tools, create()).unwrap();
+        tools.db.lock().unwrap().execute_batch(&format!(
+            "CREATE TRIGGER fail_record BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'fixture'); END;")).unwrap();
+        let result = approve(&tools, &view).unwrap();
+        assert_eq!(result["name"], "out.md");
+        assert!(result["comment"].is_null());
+        assert_eq!(history(&tools)[0]["reason"], "receiptMissing");
+        assert_eq!(approve(&tools, &view), Err(Error::Stale));
+        let ws = tools.db.read().unwrap();
+        assert!(ws.comments.is_empty());
+        assert_eq!(ws.tasks[0].revision, 1);
+        assert_eq!(
+            fs::read_to_string(root.path().join("out.md")).unwrap(),
+            "sample content\n"
+        );
+    }
 }

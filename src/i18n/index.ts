@@ -54,7 +54,9 @@ export function systemReply(text: string) {
   const [header = '', ...lines] = text.split('\n')
   if (header === '请确认事项编号。') return [tr('taskNumberPrompt'), ...lines].join('\n')
   const overview =
-    /^(目前没有等你处理的事项。|有 (\d+) 件事等你处理。)(?:另有 (\d+) 件正在进行。)?$/.exec(header)
+    /^(目前没有等你处理的事项。|有 (\d+) 件事等你处理。)(?:其中 (\d+) 件已逾期。)?(?:另有 (\d+) 件正在进行。)?$/.exec(
+      header,
+    )
   if (overview) {
     const count = Number(overview[2] ?? 0)
     return (
@@ -63,7 +65,12 @@ export function systemReply(text: string) {
         : count === 1
           ? 'One task needs your attention.'
           : count + ' tasks need your attention.') +
-      (overview[3] ? ' In progress: ' + overview[3] + '.' : '') +
+      (overview[3]
+        ? overview[3] === '1'
+          ? ' One is overdue.'
+          : ' ' + overview[3] + ' are overdue.'
+        : '') +
+      (overview[4] ? ' In progress: ' + overview[4] + '.' : '') +
       (lines.length ? '\n' + lines.join('\n') : '')
     )
   }
@@ -75,7 +82,9 @@ export function systemReply(text: string) {
 // Only receipt-free local check-ins use this format. Leave user text and
 // model responses intact, including the task and checklist names.
 export function systemComment(c: { role: string; body: string; run?: unknown }) {
-  if (locale.value !== 'en' || c.role !== 'assistant' || c.run) return c.body
+  if (locale.value !== 'en' || c.role !== 'assistant') return c.body
+  if (c.run)
+    return c.body === zh.fileDraftSaved || c.body === zh.fileDraftClarify ? label(c.body) : c.body
   const [first = '', ...lines] = c.body.split('\n')
   const header = /^跟进「(.+)」 · (等待中|进行中|等我处理)$/.exec(first)
   if (!header) return c.body

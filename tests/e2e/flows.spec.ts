@@ -79,7 +79,7 @@ test('来源切换、Agent 的明确委派、处理记录和撤销', async ({ pa
   await click('测试连接')
   await expect(page.getByText(/已读取模型目录.*目录包含此模型/)).toBeVisible()
   await click('保存')
-  await page.locator('.setting').filter({ hasText: 'Codex CLI' }).getByText('用于 UMI').click()
+  await page.locator('.setting').filter({ hasText: 'Codex CLI' }).getByText('用于 umi').click()
   await expect(page.locator('#chatbox')).toBeVisible()
   await expect(page.getByText('Codex CLI', { exact: true })).toHaveCount(0)
   await expect
@@ -93,7 +93,7 @@ test('来源切换、Agent 的明确委派、处理记录和撤销', async ({ pa
   await page.getByLabel('来源', { exact: true }).selectOption('0')
   await click('保存')
   await expect(page.getByRole('switch')).toBeChecked()
-  await click('返回 UMI')
+  await click('返回 umi')
   await click('事项')
   await click('新建事项')
   await page.getByLabel('事项标题').fill('访谈')
@@ -149,7 +149,7 @@ test('OpenAI 兼容凭据按地址隔离，切换保留服务，移除最后配�
     'https://second.invalid/v1',
   )
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('test-transient')
-  await page.getByRole('button', { name: '用于 UMI' }).first().click()
+  await page.getByRole('button', { name: '用于 umi' }).first().click()
   await page.reload()
   await expect(page.locator('#chatbox')).toBeVisible()
   await expect(page.getByText('demo', { exact: true })).toHaveCount(0)

@@ -54,7 +54,7 @@
 | D41  | 偏好、草稿、示例与新旧编号                         | 保留新版设置，示例隔离，两种编号均可检索                             | upgrade.spec.ts、domain.test.ts                             |
 | D42  | 桌面窄栏、展开最近、图标上的动态                   | 能展开和返回，能从图标查看并处理提醒                                 | desktop.spec.ts、recovery.spec.ts、smoke.js                 |
 | D43  | 旧配色升级、进入和退出示例                         | 灰底消息与炭黑主按钮分色，文字对比度至少 4.5∶1，旧偏好保留但不生效   | upgrade.spec.ts、appearance.spec.ts、profile.spec.ts        |
-| D44  | 首页、顶栏、设置和事项评论                         | 对话顶栏居中显示乌米，评论使用紧凑图，标识文件可解码                 | desktop.spec.ts、smoke.js                                   |
+| D44  | 首页、顶栏、设置和事项评论                         | 对话顶栏居中显示 umi，评论使用紧凑图，标识文件可解码                 | desktop.spec.ts、smoke.js                                   |
 | D45  | 样式与品牌资源                                     | 引用的样式变量均已定义，透明标识与桌面源图一致，Windows 图标含各尺寸 | brand.test.ts                                               |
 | D46  | 简短请求、否定及虚报成功                           | 不执行否定请求，无有效回执时拦截常见成功声明                         | db/flows.rs                                                 |
 | D47  | 事项、提醒和撤销                                   | 同步写入，失效日期全量回滚，手动更改后禁止旧回执覆盖                 | db/flows.rs                                                 |
@@ -77,10 +77,10 @@
 | D64  | 换语言并重启                                       | 草稿和原文不变，跟进类型与界面一起切换                               | language.spec.ts                                            |
 | D65  | 英文示例与窄窗口设置                               | 主界面显示英文，设置无横向溢出                                       | language.spec.ts                                            |
 | D66  | 桌面开关、提醒改期、拒绝权限、重启及通知跳转       | 保留草稿，按到期时间去重，过期链接回到铃铛                           | desktop.test.ts、desktop-controls.spec.ts、reminders.rs     |
-| D67  | 搜索历史评论、比较资料、重复导入日程               | 定位原文，按纯文本展示，跨时区往返且不重复                           | library.spec.ts, library.test.ts, db/library.rs             |
-| D68  | 启动检查与手动下载                                 | 默认不检查，核对摘要，拒绝版本变化并保留已有文件                     | updates.spec.ts, updates.rs                                 |
+| D67  | 同文评论、附件草稿和混合日程导入                   | 键盘焦点与归属一致，保留草稿，去重后定位首条新增                     | library.spec.ts, library.test.ts, db/library.rs             |
+| D68  | 启动检查与手动下载                                 | 默认关闭，齿轮直达且不扫描，未签名常显，校验下载且不覆盖             | updates.spec.ts, updates.rs                                 |
 | D69  | 事项工具与单次确认                                 | 拒绝路径越界，验证 MCP 与技能夹具，取消和重启后不重放                | tools/tests.rs、tools.spec.ts、tools.test.ts                |
-| D70  | 手动换机并恢复已校验的备份                         | 保留本机凭据，还原草稿，暂停迁入的排队任务                           | db/backup/tests.rs、backup.spec.ts                          |
+| D70  | 手动换机再迁回，核对恢复预览                       | 核对数量、关联、附件和草稿，隔离授权，暂停排队任务                   | db/backup/tests.rs、backup.spec.ts、backup.test.ts          |
 | D71  | 文件损坏、并发冲突、写入出错或中断                 | 拒绝无效输入，回滚工作区并还原原草稿                                 | db/backup/tests.rs、backup.test.ts                          |
 | D72  | 模拟发布与中断恢复                                 | 拒绝不匹配的提交和公证失败，恢复时保留匹配的附件                     | release.test.mjs                                            |
 
@@ -91,7 +91,7 @@
 | D101 | 同名事项选第二个，长对话中附加引用       | 准确定位，忽略引用指令，找回早期纠正     | db/agent/scenarios.rs        |
 | D102 | 切换委派预算，发送前和核对中编辑         | 预算随模型变化，旧请求暂停，结果重新核对 | db/jobs.rs                   |
 | D103 | 重启、删除偏好、提供相反说法             | 过期来源不再出现，拦截重复和冲突         | db/memory/tests.rs           |
-| D104 | 积压多条跟进，用户要求安静，模拟写入失败 | 合并、静默或回滚，保留重试机会           | db/followup.rs、i18n.test.ts |
+| D104 | 暂停事项跟进，重启后再恢复，模拟写入失败 | 合并补查，普通提醒保留，失败可重试       | db/followup.rs、reminders.rs |
 
 ## 人工验收
 

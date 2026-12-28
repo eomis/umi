@@ -33,4 +33,4 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib db::memory
 
 ## Decision
 
-UMI stores memory and task changes in the same local transaction, validating both versions before commit. The separate Hermes provider manager would still require a storage adapter or a durable synchronization queue. UMI ships neither a copy of Hermes nor a Python runtime. [Memory rules](pi-memory.md) and the [commit path](../src-tauri/src/db/agent.rs) describe the alternative. Undoing a task after commit leaves memory independently editable.
+umi stores memory and task changes in the same local transaction, validating both versions before commit. The separate Hermes provider manager would still require a storage adapter or a durable synchronization queue. umi ships neither a copy of Hermes nor a Python runtime. [Memory rules](pi-memory.md) and the [commit path](../src-tauri/src/db/agent.rs) describe the alternative. Undoing a task after commit leaves memory independently editable.

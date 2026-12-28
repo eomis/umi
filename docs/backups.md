@@ -1,31 +1,39 @@
-# Back up or move UMI
+# Back up or move umi
 
 **English** · [简体中文](backups.zh-CN.md)
 
 ## Save a copy
 
-1. Open **Settings → Profile & access → Backup & restore** outside the demo. Finish editing any open forms first.
-2. Choose **Export backup**. Wait for the filename, then choose **Open backup folder**. UMI writes a new `.umi` file under `Backups` in the [app data directory](guide.md). You can leave UMI open.
-3. Keep a private copy on another device or an encrypted drive. For a manual move, transfer just that file and install the same or a newer UMI on the destination. UMI does not sync later changes.
+1. Save any open edits. Outside the demo, go to **Settings → Profile & access → Backup & restore** and choose **Export backup**. You can leave umi open.
+2. Wait for the filename, then choose **Open backup folder**. Each export creates a new `.umi` file in `Backups` under the [app data directory](guide.md).
+3. Keep a private copy on an encrypted drive or another trusted device.
 
-**Backups are unencrypted.** They include personal content exactly as written. A secret pasted into a message or draft will travel with that text. The checksum detects damage but cannot prove who made a file. Use only your own trusted backups.
+**Both exports and automatic safety copies are unencrypted.** Anyone with the file can read its contents, including secrets pasted into chat, documents or drafts. The checksum detects damage but does not establish who created the file. Restore only trusted copies.
 
-| Included                                                                                                          | Stays on the destination                                                                 |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Chat, tasks, history, comments, calendar entries, library records, memories, learning preferences and work status | Connections, agent configurations, CLI paths, tool permissions, credentials and sign-ins |
-| Nickname, profile photo, language, board layout, recent and read state, saved chat and task drafts, quotes        | Other WebView storage and unsaved form edits                                             |
+## Restore on another device
 
-## Restore a copy
+1. Install the same or a newer version of umi on the destination. Copy only the `.umi` file. Wait for active requests to finish, then choose **Choose file** in the same settings section. The limit is 64 MiB. Raw SQLite databases and upgrade snapshots cannot be imported here.
+2. Check the filename, creation time and counts for messages, tasks, library items, calendar events and saved drafts. Counts come from the selected file. A library item with an image counts once. Task comments are separate from chat messages.
+3. **Restoring replaces the data listed below without merging it.** Cancel to keep the current workspace. To proceed, check the confirmation box and choose **Replace and restore**. umi first saves the current data in a separate `.umi` file. If this fails, the workspace stays unchanged.
+4. Reload umi. Open a task and check its original message, comments, dates, attached images and draft. Review queued work and pending results in the bell panel. Imported requests do not run automatically.
 
-1. Wait for active requests to finish. On the destination, use **Choose file** in the same settings section. Select a `.umi` file up to 64 MiB. A raw SQLite file or an automatic upgrade snapshot cannot be imported here.
-2. Review the date and counts. **Restoring replaces the included data without merging it.** Cancel to keep the current workspace, or confirm the source and choose **Replace and restore**.
-3. UMI first saves the current data as `UMI-before-restore-….umi`. If this fails the workspace stays unchanged. After success, reload UMI, check drafts and reconnect any required models. Review queued work and pending results in the bell panel. UMI will not automatically replay imported requests.
-4. To undo a successful restore, choose the previous `UMI-before-restore-….umi` file and repeat the steps. Keep both copies until verified. Remove unwanted files yourself using the operating system.
+| What happens                  | Data                                                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Replaced from the backup      | Chat, tasks, history, comments, calendar entries, library records with images, memories, learning preferences and work status |
+| Replaced from the backup      | Nickname, profile photo, language, board layout, recent and read state, saved chat and task drafts, quotes                    |
+| Kept on the destination       | Connections, agent configurations, CLI paths, credentials, sign-ins and other WebView storage                                 |
+| Cleared on successful restore | Tool permissions, pending approvals and tool execution history. Grant access again only when needed.                          |
 
-If interrupted, reopen UMI. It checks for an unfinished restore before starting work. If recovery cannot write drafts, check storage permissions and free space, then retry. If a file is rejected, keep the original and retry with an intact, compatible copy. If data changed during confirmation, review the latest workspace before starting again.
+## Move back or undo a restore
 
-## What UMI checks
+**To bring changes back**, export a fresh file on the second device and restore it on the first. Devices do not sync. Changes made separately on the first device will be replaced. Save anything you need before returning.
 
-The [native backup module](../src-tauri/src/db/backup.rs) reads one SQLite transaction, including committed WAL data. The portable file contains selected rows and an allowlist of WebView preferences. It excludes SQL and search indexes. UMI validates the format, SHA-256 checksum and schema version, recreates a database in memory using its own migrations, and checks constraints, references and record decoding.
+**To undo a restore**, select the `…-before-restore-….umi` file named on the completion screen. It contains the destination data from just before that restore. Keep both files until verified, then remove unwanted copies using the operating system.
 
-Schema 9 adds a local recovery record. Before changing WebView settings UMI saves their previous values. It checks for concurrent writes and commits the workspace replacement, search index rebuild and removal of the recovery record together. An unfinished transaction leaves the old database in place and the recovery record available for [draft recovery](../src/backup.ts).
+If interrupted, reopen umi. If drafts cannot be written, check storage permissions and free space, then retry. If verification fails, use an intact, compatible copy. If the workspace changed during confirmation, review the latest records before selecting the file again.
+
+## What umi checks
+
+The [native backup module](../src-tauri/src/db/backup.rs) reads a single SQLite snapshot, including committed WAL data. The file contains selected rows and allowlisted WebView preferences. umi validates the format, SHA-256 checksum and schema version, rebuilds the database in memory using its own migrations, and checks constraints, references and record decoding.
+
+Before changing WebView settings, umi stores their previous values locally. It checks for concurrent writes and commits the workspace replacement, search index rebuild and removal of the recovery record together. An unfinished transaction leaves the original database and [draft recovery record](../src/backup.ts) in place.

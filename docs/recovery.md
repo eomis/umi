@@ -10,7 +10,7 @@ Stopping a run prevents subsequent calls and stale writes. It cannot undo provid
 
 ## Scheduling a document
 
-Enter instructions in a task comment and choose the clock. Leave time empty to start now or select a future time. A job captures its source configuration and task revision. While UMI is running the local queue handles due work. On startup it can catch up on queued jobs due in the last 24 hours. Older jobs, interrupted calls and changed connections need review or retry.
+Enter instructions in a task comment and choose the clock. Leave time empty to start now or select a future time. A job captures its source configuration and task revision. While umi is running the local queue handles due work. On startup it can catch up on queued jobs due in the last 24 hours. Older jobs, interrupted calls and changed connections need review or retry.
 
 - Completion or archival cancels undelivered work. Cancellation prevents a late result from writing to the task.
 - A change during worker startup pauses dispatch. If the task changes during generation, preview the result in the bell panel. A further edit requires a fresh review. Accepting it appends the document and comment without replacing intervening edits.

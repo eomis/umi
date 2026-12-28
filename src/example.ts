@@ -1,4 +1,5 @@
 import { tr } from './i18n'
+import { planImport } from './calendar'
 import { dayKey, empty, type Action, type Workspace, type Status } from './domain'
 // Isolated walkthrough. No credentials, provider calls, or writes to the desktop store.
 function date(delta: number) {
@@ -137,6 +138,33 @@ export function story(): Workspace {
     task,
     kind: i === 0 ? '截止' : '日程',
   }))
+  // Match the shape of a saved desktop reply. The walkthrough has two
+  // predefined decisions in this order and never runs a ranking algorithm.
+  const overview = {
+    pending: 2,
+    active: 2,
+    overdue: 0,
+    items: [0, 5].map((dateIndex, index) => {
+      const task = data.tasks[index]!
+      const { id, kind, day, time } = data.dates[dateIndex]!
+      return {
+        id: task.id,
+        revision: task.revision,
+        title: task.title,
+        next: task.properties!.下一步!,
+        reason: 'date' as const,
+        date: { id, kind, day, time },
+      }
+    }),
+  }
+  data.messages[3]!.run = {
+    input: 3,
+    source: '本机事项统计',
+    outcome: '待办概览',
+    elapsed: 0,
+    overview,
+  }
+  data.review = { ...structuredClone(overview), order: [1, 2] }
   data.memories = [tr('compareOptionsBeforeChangingCode'), tr('keepWednesdayEveningsFree')].map(
     (body, i) => ({
       id: i + 1,
@@ -154,6 +182,12 @@ export function story(): Workspace {
 const next = (rows: { id: number }[]) => 1 + Math.max(0, ...rows.map((x) => x.id))
 export function applyExample(db: Workspace, a: Action) {
   const now = Math.floor(Date.now() / 1000)
+  // The walkthrough has no host to recompute a live order after an edit.
+  if (
+    ['create', 'edit', 'comment', 'date', 'acknowledge'].includes(a.kind) ||
+    (a.kind === 'remove' && a.entity === 'date')
+  )
+    delete db.review
   switch (a.kind) {
     case 'acknowledge': {
       const date = db.dates.find((d) => d.id === a.id)
@@ -194,11 +228,16 @@ export function applyExample(db: Workspace, a: Action) {
       return id
     }
     case 'edit':
+    case 'followup':
     case 'comment': {
       const t = db.tasks.find((t) => t.id === a.id)
       if (!t || t.revision !== a.revision) throw tr('thisTaskChangedTryAgain')
       t.revision++
       t.updated = now
+      if (a.kind === 'followup') {
+        t.followupPaused = a.paused
+        return t.id
+      }
       if (a.kind === 'comment') {
         const id = next(db.comments)
         db.comments.push({ id, task: t.id, body: a.body, created: now, role: 'user' })
@@ -215,18 +254,10 @@ export function applyExample(db: Workspace, a: Action) {
       return t.id
     }
     case 'importCalendar': {
-      let count = 0
-      for (const e of a.events) {
-        if (
-          db.dates.some(
-            (d) => d.uid === e.uid || (d.title === e.title && d.day === e.day && d.time === e.time),
-          )
-        )
-          continue
+      const { additions } = planImport(db.dates, a.events)
+      for (const e of additions)
         db.dates.push({ ...e, id: next(db.dates), kind: '日程', task: null })
-        count++
-      }
-      return count
+      return { count: additions.length, first: additions[0]?.day ?? null }
     }
     case 'document': {
       const id = next(db.docs)

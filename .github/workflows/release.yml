@@ -88,9 +88,9 @@ jobs:
             gh api -H 'Accept: application/octet-stream' "$repo/releases/assets/$id" > "candidate/$1"
             printf '%s  %s\n' "$2" "candidate/$1" | sha256sum -c -
           }
-          download "UMI-${TAG#v}-macos-arm64.zip" "$ARM"
-          download "UMI-${TAG#v}-macos-x86_64.zip" "$INTEL"
-          download "UMI-${TAG#v}-windows-x86_64-setup.exe" "$EXE"
+          download "umi-${TAG#v}-macos-arm64.zip" "$ARM"
+          download "umi-${TAG#v}-macos-x86_64.zip" "$INTEL"
+          download "umi-${TAG#v}-windows-x86_64-setup.exe" "$EXE"
           download SHA256SUMS.txt "$SUMS"
           fingerprint=$(jq -cS '[.assets[]|{id,name,digest,state,size}]|sort_by(.id)' draft.json | sha256sum | cut -d' ' -f1)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
@@ -125,7 +125,7 @@ jobs:
           INTEL: ${{ needs.gate.outputs.intel }}
         run: |
           set -euo pipefail
-          printf '%s  %s\n' "$ARM" "candidate/UMI-${TAG#v}-macos-arm64.zip" "$INTEL" "candidate/UMI-${TAG#v}-macos-x86_64.zip" | shasum -a 256 -c -
+          printf '%s  %s\n' "$ARM" "candidate/umi-${TAG#v}-macos-arm64.zip" "$INTEL" "candidate/umi-${TAG#v}-macos-x86_64.zip" | shasum -a 256 -c -
           bash scripts/verify-macos.sh "${TAG#v}" candidate "$APPLE_TEAM"
 
   windows:
@@ -193,5 +193,5 @@ jobs:
 
           [User guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/guide.md) · [使用指南](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/guide.zh-CN.md)
           EOF
-          gh api -X PATCH "$repo/releases/$DRAFT" -f name="UMI $TAG" -F body=@notes.md -F draft=false -f make_latest=true |
+          gh api -X PATCH "$repo/releases/$DRAFT" -f name="umi $TAG" -F body=@notes.md -F draft=false -f make_latest=true |
             jq -e --arg tag "$TAG" '.draft==false and .tag_name==$tag'

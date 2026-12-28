@@ -60,6 +60,8 @@ pub struct Preview {
     schema: i64,
     messages: i64,
     tasks: i64,
+    docs: i64,
+    dates: i64,
     drafts: usize,
 }
 #[derive(Serialize)]
@@ -187,7 +189,7 @@ impl Backups {
         } else {
             "backup"
         };
-        let name = format!("UMI-{kind}-{}.umi", now.as_millis());
+        let name = format!("umi-{kind}-{}.umi", now.as_millis());
         let path = dir.join(&name);
         temp.persist_noclobber(&path)
             .map_err(|_| Failure::Storage)?;
@@ -217,6 +219,9 @@ impl Backups {
             schema: manifest.schema,
             messages: db.query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?,
             tasks: db.query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))?,
+            // Count library records once, including those with an attached image.
+            docs: db.query_row("SELECT count(*) FROM docs", [], |r| r.get(0))?,
+            dates: db.query_row("SELECT count(*) FROM dates", [], |r| r.get(0))?,
             drafts: manifest
                 .preferences
                 .iter()

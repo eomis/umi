@@ -1504,24 +1504,36 @@ dialog#desk::backdrop {
 .criterion .metaBtn span {
   text-align: left;
 }
-.linked-output {
-  width: 100%;
+.task-attachment {
+  display: flex;
+  gap: 8px;
   max-width: 530px;
-  gap: 12px;
-  border-radius: 9px;
+  align-items: center;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.task-attachment .save-draft {
+  flex: none;
+}
+.linked-output {
+  flex: 1 1 205px;
+  min-width: 0;
+  gap: 10px;
+  border-radius: var(--control-radius);
   border: 1px solid var(--line);
-  padding: 9px;
-  margin-top: 11px;
+  padding: 8px;
   text-align: left;
 }
 .linked-output:hover {
   background: var(--soft);
 }
 .linked-output .thumb {
-  width: 98px;
-  height: 55px;
+  width: 38px;
+  height: 38px;
+  flex: none;
 }
 .linked-output b {
+  overflow-wrap: anywhere;
   display: block;
   font-size: 13.5px;
 }

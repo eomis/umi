@@ -52,7 +52,7 @@ pub fn sync_scheduler(
     scheduler
         .0
         .send((config, events))
-        .map_err(|_| "执行队列不可用，请重启 UMI。".into())
+        .map_err(|_| "执行队列不可用，请重启 umi。".into())
 }
 #[tauri::command]
 pub async fn job_command(

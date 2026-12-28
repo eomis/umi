@@ -92,7 +92,7 @@ test('设置各页在最小桌面窗口可访问，返回时保留原页面', as
   await page.getByLabel('昵称', { exact: true }).fill('小林')
   await click('保存')
   await expect(page.getByText('小林', { exact: true })).toBeVisible()
-  await click('返回 UMI')
+  await click('返回 umi')
   await expect(page.getByRole('button', { name: '新建事项' })).toBeVisible()
   await page.reload()
   await expect(page.locator('.profile svg')).toBeVisible()

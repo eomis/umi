@@ -32,13 +32,13 @@ for arch in arm64 x86_64; do
   if [[ $arch == arm64 ]]; then cpu=aarch64; fi
   target="$cpu-apple-darwin"
   npm run bundle -- --ci --target "$target" --bundles app
-  app="src-tauri/target/$target/release/bundle/macos/UMI.app"
+  app="src-tauri/target/$target/release/bundle/macos/umi.app"
   codesign --force --options runtime --timestamp --sign "$identity" "$app"
   codesign --verify --deep --strict "$app"
   ditto -c -k --keepParent "$app" "$tmp/$arch-submit.zip"
   xcrun notarytool submit "$tmp/$arch-submit.zip" --keychain-profile "$profile" --wait --output-format json > "$tmp/$arch.json"
   node -e 'if (require(process.argv[1]).status !== "Accepted") throw Error("Notarization did not succeed")' "$tmp/$arch.json"
   xcrun stapler staple "$app"
-  ditto -c -k --keepParent "$app" "$tmp/UMI-$version-macos-$arch.zip"
+  ditto -c -k --keepParent "$app" "$tmp/umi-$version-macos-$arch.zip"
 done
-for zip in "$tmp"/UMI-*.zip; do ln "$zip" "$out/"; done
+for zip in "$tmp"/umi-*.zip; do ln "$zip" "$out/"; done

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](pi-memory.zh-CN.md)
 
-A question about scheduling a Wednesday review needs both the current calendar and a relevant preference. UMI selects that context locally before starting the model loop.
+A question about scheduling a Wednesday review needs both the current calendar and a relevant preference. umi selects that context locally before starting the model loop.
 
 ## What ships
 

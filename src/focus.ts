@@ -1,4 +1,5 @@
-import type { CalendarEntry, Message, Task } from './domain'
+import type { Message, Overview, Task } from './domain'
+import { locale, shortDay } from './i18n'
 
 // Index only the rendered page. An explicit link takes precedence over the source.
 export function linkMessages(tasks: Task[], visible: Message[]) {
@@ -13,30 +14,46 @@ export function linkMessages(tasks: Task[], visible: Message[]) {
   return linked
 }
 
-// Acknowledging a reminder dismisses it. Acknowledging a deadline does not complete the task.
-export function rankForReview(tasks: Task[], dates: CalendarEntry[], today: string, time: string) {
-  const relevant = new Map<number, CalendarEntry>()
-  const moment = today + time
-  for (const d of dates) {
-    if (d.task === null) continue
-    if (d.kind !== '截止' && (d.acknowledged || (d.kind === '日程' && d.day + d.time < moment)))
-      continue
-    const current = relevant.get(d.task)
-    if (!current || priority(d) < priority(current)) relevant.set(d.task, d)
+// The host orders every live item. A partial or old workspace may lack IDs,
+// so keep any unmatched tasks at the end in their original order.
+export function reviewTasks(tasks: Task[], order?: number[]) {
+  if (!order) return tasks
+  const remaining = new Map(tasks.map((task) => [task.id, task]))
+  const result: Task[] = []
+  for (const id of order) {
+    const task = remaining.get(id)
+    if (task) result.push(task)
+    remaining.delete(id)
   }
-  function priority(d: CalendarEntry) {
-    const at = d.day + d.time
-    return (at < moment && d.kind === '截止' ? '0' : '1') + at + (d.kind === '截止' ? '0' : '1')
-  }
-  return tasks
-    .filter((t) => t.status === 'mine' && !t.archived)
-    .map((t) => {
-      const date = relevant.get(t.id)
-      return { t, date, overdue: !!date && date.kind === '截止' && date.day + date.time < moment }
+  return result.concat([...remaining.values()])
+}
+
+export function sameOverview(saved: Overview, live?: Overview) {
+  return (
+    !!live &&
+    saved.pending === live.pending &&
+    saved.active === live.active &&
+    saved.overdue === live.overdue &&
+    saved.items.length === live.items.length &&
+    saved.items.every((item, i) => {
+      const current = live.items[i]
+      return (
+        current?.id === item.id &&
+        current.revision === item.revision &&
+        current.title === item.title &&
+        current.next === item.next &&
+        current.reason === item.reason &&
+        current.date?.id === item.date?.id &&
+        current.date?.day === item.date?.day &&
+        current.date?.time === item.date?.time &&
+        current.date?.kind === item.date?.kind
+      )
     })
-    .sort(
-      (a, b) =>
-        (a.date ? priority(a.date) : 'z').localeCompare(b.date ? priority(b.date) : 'z') ||
-        Number(b.t.pinned) - Number(a.t.pinned),
-    )
+  )
+}
+
+export function reviewDay(date: Date, today: string) {
+  return String(date.getFullYear()) === today.slice(0, 4)
+    ? shortDay(date)
+    : date.toLocaleDateString(locale.value, { year: 'numeric', month: 'short', day: 'numeric' })
 }

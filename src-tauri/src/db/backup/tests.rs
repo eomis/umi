@@ -149,6 +149,7 @@ fn migration_upgrades_old_data_and_rejects_newer_or_malformed_packages() {
     .unwrap();
     let preview = s.inspect(&bytes).unwrap();
     assert_eq!(preview.schema, 1);
+    assert_eq!((preview.docs, preview.dates), (0, 0));
     let ready = s.prepare(&preview.token, Preferences::new(), true).unwrap();
     s.finish(&preview.token, ready.preferences).unwrap();
     assert_eq!(s.store.read().unwrap().messages[0].body, "legacy");
@@ -407,4 +408,155 @@ fn replacing_linked_data_rebuilds_references_without_stale_search_hits() {
         .unwrap(),
         0
     );
+}
+
+#[test]
+fn manual_two_device_move_and_return_preserve_links_and_roll_back_failed_import() {
+    use crate::tools::Tools;
+    const IMAGE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    // Transfer only the user-selected file between two independent data directories.
+    fn transfer(from: &Backups, to: &Backups, settings: &Preferences) -> Vec<u8> {
+        let name = from.export(settings.clone()).unwrap();
+        let copy = to.folder.join(&name);
+        fs::copy(from.directory().unwrap().join(name), &copy).unwrap();
+        let bytes = fs::read(copy).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("device-only"));
+        assert!(!text.contains("tool_runs"));
+        bytes
+    }
+
+    fn check_links(device: &Backups, docs: usize, dates: usize) {
+        let ws = device.store.read().unwrap();
+        assert_eq!(ws.tasks[0].source, Some(ws.messages[0].id));
+        assert_eq!(ws.comments[0].task, ws.tasks[0].id);
+        assert_eq!((ws.docs.len(), ws.dates.len()), (docs, dates));
+        assert!(ws.docs.iter().all(|d| d.task == Some(ws.tasks[0].id)));
+        assert!(ws.dates.iter().all(|d| d.task == Some(ws.tasks[0].id)));
+        assert_eq!(ws.dates[0].uid.as_deref(), Some("calendar-a"));
+        let photo = ws.docs.iter().find(|d| d.image).unwrap();
+        assert_eq!(photo.title, "Photo");
+        assert_eq!(device.store.attachment(photo.id).unwrap(), IMAGE);
+    }
+
+    let (dir_a, a) = service();
+    let (_dir_b, b) = service();
+    let tools_a = Tools::new(a.store.clone()).unwrap();
+    let tools_b = Tools::new(b.store.clone()).unwrap();
+    note(&a, "From A");
+    note(&b, "Before import on B");
+    a.store.lock().unwrap().execute_batch("
+        INSERT INTO tasks(title,status,source) VALUES('Trip','mine',1);
+        INSERT INTO comments(task,body) VALUES(1,'On A');
+        INSERT INTO docs(title,body,kind,task) VALUES('Photo','caption','image',1),('Plan','details','note',1);
+        INSERT INTO dates(title,day,time,kind,task,uid) VALUES('Meet','2030-04-10','09:00','日程',1,'calendar-a');
+        INSERT INTO tool_runs(task,revision,policy,kind,target,state) VALUES(1,1,1,'read','device-only-a','preview');
+    ").unwrap();
+    a.store
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO attachments(document,image) VALUES(1,?)",
+            [IMAGE],
+        )
+        .unwrap();
+    let mut local_b = Preferences::from([("chat".into(), "B original".into())]);
+    let outgoing = transfer(&a, &b, &prefs());
+    let first = b.inspect(&outgoing).unwrap();
+    assert_eq!((first.docs, first.dates, first.drafts), (2, 1, 2));
+    let ready = b.prepare(&first.token, local_b.clone(), true).unwrap();
+    let before_b = fs::read(b.directory().unwrap().join(ready.backup)).unwrap();
+    let (meta, old_b) = archive::decode(&before_b).unwrap();
+    assert_eq!(meta.preferences, local_b);
+    assert_eq!(
+        Store::read_snapshot(&old_b).unwrap().messages[0].body,
+        "Before import on B"
+    );
+    local_b = ready.preferences;
+    tools_b
+        .restoring(|| b.finish(&first.token, local_b.clone()))
+        .unwrap();
+    assert_eq!(local_b, prefs());
+    check_links(&b, 2, 1);
+    assert!(!b
+        .store
+        .lock()
+        .unwrap()
+        .prepare("SELECT 1 FROM tool_runs")
+        .unwrap()
+        .exists([])
+        .unwrap());
+
+    // B makes independent changes. A keeps its local copy until it explicitly imports again.
+    b.store.lock().unwrap().execute_batch("
+        INSERT INTO comments(task,body) VALUES(1,'On B');
+        INSERT INTO docs(title,body,kind,task) VALUES('Return','update','note',1);
+        INSERT INTO dates(title,day,time,kind,task,uid) VALUES('Return','2030-04-12','10:00','日程',1,'calendar-b');
+        INSERT INTO tool_runs(task,revision,policy,kind,target,state) VALUES(1,1,2,'read','device-only-b','preview');
+    ").unwrap();
+    local_b.insert("language".into(), "zh-CN".into());
+    local_b.insert("draft.1".into(), "来自 B 的草稿".into());
+    let returning = transfer(&b, &a, &local_b);
+    check_links(&a, 2, 1);
+    let mut local_a = prefs();
+    local_a.insert("chat".into(), "A local edit".into());
+
+    // Abort late in the replacement, after deleting the destination records and tool history.
+    a.store
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_photo BEFORE INSERT ON attachments
+        BEGIN SELECT RAISE(ABORT, 'simulated attachment write failure'); END;",
+        )
+        .unwrap();
+    let failed = a.inspect(&returning).unwrap();
+    let pending = a.prepare(&failed.token, local_a.clone(), true).unwrap();
+    assert!(tools_a
+        .restoring(|| a.finish(&failed.token, pending.preferences))
+        .is_err());
+    check_links(&a, 2, 1);
+    let undo = previous(&a.store.lock().unwrap()).unwrap().unwrap();
+    assert_eq!(undo.preferences, local_a);
+    a.cancel(&undo.token, undo.preferences).unwrap();
+    assert_eq!(
+        a.store
+            .lock()
+            .unwrap()
+            .query_row("SELECT target FROM tool_runs", [], |r| r
+                .get::<_, String>(0))
+            .unwrap(),
+        "device-only-a"
+    );
+
+    a.store
+        .lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER temp.fail_photo")
+        .unwrap();
+    let second = a.inspect(&returning).unwrap();
+    assert_eq!((second.docs, second.dates, second.drafts), (3, 2, 2));
+    let prepared = a.prepare(&second.token, local_a, true).unwrap();
+    tools_a
+        .restoring(|| a.finish(&second.token, prepared.preferences.clone()))
+        .unwrap();
+    assert_eq!(prepared.preferences, local_b);
+    drop(tools_a);
+    drop(a);
+    let reopened = Backups::new(
+        Arc::new(Store::open(&dir_a.path().join("umi.sqlite3")).unwrap()),
+        dir_a.path().to_owned(),
+    );
+    check_links(&reopened, 3, 2);
+    assert_eq!(reopened.store.read().unwrap().comments[1].body, "On B");
+    assert!(!reopened
+        .store
+        .lock()
+        .unwrap()
+        .prepare("SELECT 1 FROM tool_runs")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    assert!(previous(&reopened.store.lock().unwrap()).unwrap().is_none());
 }

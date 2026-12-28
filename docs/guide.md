@@ -1,8 +1,8 @@
-# Using UMI
+# Using umi
 
 **English** · [简体中文](guide.zh-CN.md)
 
-## Try UMI
+## Try umi
 
 Start in **Notes only** to keep messages, manage tasks, track dates and leave comments without a model. **View demo** opens an isolated example with a task board, calendar and library. [See the desktop tour](preview.md).
 
@@ -13,20 +13,24 @@ Start in **Notes only** to keep messages, manage tasks, track dates and leave co
 
 ### Search, files and calendar
 
-- Press **⌘K** or **Ctrl+K** in UMI. Filter by category or use ↑, ↓ and Enter. A comment opens in its task, including older comments. Search runs on the loaded workspace.
-- In **Library → Add file**, load a local copy of UTF-8 text (up to 200,000 characters), PNG or JPEG (3 MiB). Text replaces the editor contents and can be quoted in a message. HTML and Markdown appear as source. Images load only in preview. Store each revision separately and choose a comparison in preview. UMI compares text within a task, or personal documents with the same title. Minus lines belong to the selected reference, plus lines to the open document.
-- In **Calendar**, use the calendar arrows icon to preview a UTF-8 .ics file (2 MB, 1,000 events). Import keeps titles and start times to the minute. UTC and IANA time zones convert to local time. Floating times stay local and all-day starts become midnight. Recurring, cancelled and unsupported events are skipped. An existing UID or matching title and start skips the event, preserving local edits. There is no live sync.
+- Press **⌘K** or **Ctrl+K** in umi. Each comment shows its task number and title. Use ↑, ↓ or Tab to select a result and Enter to open it in context. Escape closes search and restores focus. Search runs on the loaded workspace.
+- In **Library → Add file**, load a local copy of UTF-8 text (up to 200,000 characters), PNG or JPEG (3 MiB). Check the filename. If you have a draft, choose **Keep draft** to cancel the attachment or **Replace content** to load it. You can quote text in a message. HTML and Markdown appear as source. Images load only in preview. Store each revision separately and choose a comparison in preview. umi compares text within a task, or personal documents with the same title. Minus lines belong to the selected reference, plus lines to the open document.
+- In **Calendar**, use the calendar arrows icon to preview a UTF-8 .ics file (2 MB, 1,000 events). Import keeps titles and start times to the minute. UTC and IANA time zones convert to local time. Floating times stay local and all-day starts become midnight. Recurring, cancelled and unsupported events are skipped. Preview counts new, duplicate and unsupported events. A matching UID or matching title and start in the workspace or an earlier accepted file entry counts as a duplicate. After import, the calendar selects the first day actually added. If nothing is added, your selected date stays in view. There is no live sync.
 - Export writes all event titles and starts as UTC to a new .ics file in Downloads. The file excludes task links, durations and alerts. The demo uses a browser download.
 
 ### Connect a model
 
-In **Settings → Connections**, choose a compatible OpenAI-style API, local Ollama, Claude Code, CodeBuddy CLI or Codex CLI. Discovery alone does not enable a tool. UMI does not supply a model or require a particular CLI. [Connection requirements and usage checks](providers.md).
+In **Settings → Connections**, choose a compatible OpenAI-style API, local Ollama, Claude Code, CodeBuddy CLI or Codex CLI. Discovery alone does not enable a tool. umi does not supply a model or require a particular CLI. [Connection requirements and usage checks](providers.md).
 
-Once connected, try asking UMI to track a beta launch and remind you tomorrow to collect feedback. Review the resulting task and date. Undo checks for intervening edits. A reply alone does not confirm a change.
+Once connected, try asking umi to track a beta launch and remind you tomorrow to collect feedback. Review the resulting task and date. Undo checks for intervening edits. A reply alone does not confirm a change.
 
-Ask “What needs my attention?” for local counts and up to three tasks with next steps. If several tasks share a title, use the number shown beside the task or reply “the second one” to the list. A **Follow-up** on a task checks its next step, checklist and open subtasks locally. Overdue checks for that task are grouped. A request such as “U-001, do not remind me” in the latest linked input silences this check. Ordinary reminders stay separate.
+Ask “What needs my attention?” for local counts and up to three tasks with next steps. If several tasks share a title, use the number shown beside the task or reply “the second one” to the list.
 
-To prepare a document, enter instructions in a task comment and click the clock. Run now or choose a time. Optionally configure an Agent and mention it by name. Results appear in comments and the library. Scheduled work runs while UMI is open. On restart, jobs up to 24 hours late can catch up. Review older or interrupted jobs in the bell panel. [Execution and recovery](recovery.md).
+A **Follow-up** checks the task’s next step, checklist and open subtasks locally. Open **Task actions** (⋯) to check its status, pause or resume follow-ups. You can also comment “Pause follow-ups” or “Resume follow-ups”, or include the task number in chat, as in “U-001, pause follow-ups”. Quotes, ambiguous questions and unrelated comments leave the setting unchanged.
+
+Pausing keeps the dates on the calendar and stops pending follow-up alerts, bell entries and automatic comments for that task. Reminders and deadlines still work. The setting survives restarts and backups. Resuming groups overdue follow-ups into one check.
+
+To prepare a document, enter instructions in a task comment and click the clock. Run now or choose a time. Optionally configure an Agent and mention it by name. Results appear in comments and the library. Scheduled work runs while umi is open. On restart, jobs up to 24 hours late can catch up. Review older or interrupted jobs in the bell panel. [Execution and recovery](recovery.md).
 
 Review, edit or pause preferences in **Settings → Memory**. Learning uses observations from the main chat on distinct days. You can turn it off. [How learning works](honcho.md).
 
@@ -34,29 +38,31 @@ Review, edit or pause preferences in **Settings → Memory**. Learning uses obse
 
 In **Settings → General**, each option starts off. They are unavailable in the demo.
 
-- **Keep UMI running** hides the window when you close it. Use the menu bar or system tray to show UMI or quit. Scheduled work can still contact configured providers while hidden. Quitting stops work and reminders.
-- **System notifications** cover reminders, deadlines and follow-ups. Allow alerts for the installed app (the macOS app bundle or Windows installation with its Start menu shortcut). Banners omit titles. While UMI is running, click to open the linked task or calendar entry. A batch or stale link opens the bell. The bell still works if permission is denied.
+- **Keep umi running** hides the window when you close it. Use the menu bar or system tray to show umi or quit. Scheduled work can still contact configured providers while hidden. Quitting stops work and reminders.
+- **System notifications** cover reminders, deadlines and follow-ups. Allow alerts for the installed app (the macOS app bundle or Windows installation with its Start menu shortcut). Banners omit titles. While umi is running, click to open the linked task or calendar entry. A batch or stale link opens the bell. The bell still works if permission is denied.
 - **Global shortcut** focuses the existing chat draft with **Command+Shift+U** on Mac or **Ctrl+Shift+U** on Windows. Finish any open dialog first. Turn the switch off to release the keys.
 
 The app stores desktop options in WebView storage and records notified date IDs and due times in `reminders.json` in the app data directory. Rescheduling changes the due time and allows another alert.
 
-Open the wrench on a task to review and run [local file operations, Skills and MCP tools](tools.md). Permissions expire when UMI quits.
+To save a text file, ask in a task comment, for example “Save the decisions as notes.md”. Open **Save to folder…** on the draft to review the path and contents. Use **Task actions → Task tools** to manually run [local file operations, Skills and MCP tools](tools.md). Permissions expire when umi quits.
 
-## Update UMI
+## Update umi
 
-Open **Settings → General → App updates**. Choose **Check for updates** or enable a check at startup. Startup checks are off by default. The demo never checks. GitHub receives standard network information such as your IP address and the UMI client name. No conversation, account credentials or installation ID are sent.
+Open **Settings → General → App updates**. Choose **Check for updates** or enable a check at startup. Startup checks are off by default. The demo never checks. GitHub receives standard network information such as your IP address and the umi client name. No conversation, account credentials or installation ID are sent.
 
-UMI offers newer stable releases for your platform only. **Download and verify** rechecks the release and matches the file against GitHub’s SHA-256 digest, checksum list and annotated tag. The download goes to Downloads without replacing an existing file. If verification fails, check again. Avoid opening any file whose source is uncertain.
+When the Settings gear shows an update, select it to jump to the new version in **General**. Press Tab to reach **Download and verify**. Expand **SHA-256 checksum** to inspect the full value. An unsigned installer warning stays visible even when the checksum is collapsed.
 
-Back up your data and quit UMI before upgrading. On macOS, unzip and move UMI to Applications. Keep Gatekeeper enabled. On Windows, check the publisher and SmartScreen prompt before running the installer. An unsigned build has no verified publisher. If in doubt, wait for a signed build. UMI never launches the package. The [release checks](releasing.md) rely on GitHub and the maintainers.
+umi offers newer stable releases for your platform only. **Download and verify** rechecks the release and matches the file against GitHub’s SHA-256 digest, checksum list and annotated tag. The download goes to Downloads without replacing an existing file. If verification fails, check again. Avoid opening any file whose source is uncertain.
+
+Back up your data and quit umi before upgrading. On macOS, unzip and move umi to Applications. Keep Gatekeeper enabled. On Windows, check the publisher and SmartScreen prompt before running the installer. An unsigned build has no verified publisher. If in doubt, wait for a signed build. umi never launches the package. The [release checks](releasing.md) rely on GitHub and the maintainers.
 
 ## Data and privacy
 
-UMI stores messages, tasks, comments and memories in `umi.sqlite3` without additional encryption. Use **Settings → Profile & access → Backup & restore** to [save a backup or move to another computer](backups.md). The unencrypted `.umi` file includes your profile, display preferences and saved drafts. Your connections, agents and OS credentials stay on the device. A raw database copy excludes WebView drafts.
+umi stores messages, tasks, comments and memories in `umi.sqlite3` without additional encryption. Use **Settings → Profile & access → Backup & restore** to [save a backup or move to another computer](backups.md). The unencrypted `.umi` file includes your profile, display preferences and saved drafts. Your connections, agents and OS credentials stay on the device. A raw database copy excludes WebView drafts.
 
 - macOS typically uses `~/Library/Application Support/app.umi.desktop/`.
 - Windows typically uses `%APPDATA%\app.umi.desktop\`.
 
-Back up before upgrading. Schema versions 1–7 get a one-time `umi-before-v8.sqlite3` snapshot on upgrade. Schema 8 gets `umi-before-v9.sqlite3`. Protect it as carefully as the working database. [Moving from 0.6](design.md).
+Back up before upgrading. Schema versions 1–7 get a one-time `umi-before-v8.sqlite3` snapshot on upgrade. Schema 8 gets `umi-before-v9.sqlite3` and schema 9 gets `umi-before-v10.sqlite3`. Protect it as carefully as the working database. [Moving from 0.6](design.md).
 
 A configured provider may receive your nickname, request, quotes, history excerpts, memories and relevant task details. An Agent can use a different provider. Inspect access before switching. Cancellation cannot recall a request already sent. [Security and reporting](../SECURITY.md).

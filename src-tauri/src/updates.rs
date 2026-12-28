@@ -118,9 +118,9 @@ impl Release {
             return Err(INVALID);
         }
         let names = [
-            format!("UMI-{v}-macos-arm64.zip"),
-            format!("UMI-{v}-macos-x86_64.zip"),
-            format!("UMI-{v}-windows-x86_64-setup.exe"),
+            format!("umi-{v}-macos-arm64.zip"),
+            format!("umi-{v}-macos-x86_64.zip"),
+            format!("umi-{v}-windows-x86_64-setup.exe"),
         ];
         let mut sums = String::new();
         for name in &names {
@@ -137,7 +137,7 @@ impl Release {
             .find(|status| {
                 tag.message.trim_end_matches('\n')
                     == format!(
-                        "UMI v{v}\n\nmacOS: notarized\nWindows: {status}\n\n{}",
+                        "umi v{v}\n\nmacOS: notarized\nWindows: {status}\n\n{}",
                         sums.trim_end()
                     )
             })
@@ -175,7 +175,7 @@ fn get(url: &str, timeout: u64) -> Result<ureq::http::Response<ureq::Body>> {
         .into();
     agent
         .get(url)
-        .header("User-Agent", "UMI-Desktop")
+        .header("User-Agent", "umi-Desktop")
         .call()
         .map_err(|_| NETWORK)
 }
@@ -288,7 +288,7 @@ fn quarantine(path: &Path) -> Result<()> {
             .map_err(|_| STORAGE)?
             .as_secs();
         if !std::process::Command::new("/usr/bin/xattr")
-            .args(["-w", "com.apple.quarantine", &format!("0081;{now:x};UMI;")])
+            .args(["-w", "com.apple.quarantine", &format!("0081;{now:x};umi;")])
             .arg(path)
             .output()
             .map_err(|_| STORAGE)?
@@ -350,7 +350,7 @@ mod tests {
             "windows-x86_64-setup.exe",
         ]
         .into_iter()
-        .map(|suffix| asset(format!("UMI-1.10.0-{suffix}"), b"synthetic"))
+        .map(|suffix| asset(format!("umi-1.10.0-{suffix}"), b"synthetic"))
         .collect();
         let sums = assets
             .iter()
@@ -370,7 +370,7 @@ mod tests {
                     kind: "commit".into(),
                     sha: "a".repeat(40),
                 },
-                message: format!("UMI v1.10.0\n\nmacOS: notarized\nWindows: unsigned\n\n{sums}"),
+                message: format!("umi v1.10.0\n\nmacOS: notarized\nWindows: unsigned\n\n{sums}"),
             },
         )
     }
@@ -414,7 +414,7 @@ mod tests {
         t.message = t.message.replace("notarized", "sign-only");
         assert_eq!(r.verify(t, mac), Err(INVALID));
         let (r, mut t) = fixture();
-        t.message = t.message.replace("UMI-1.10", "UMI-0.10");
+        t.message = t.message.replace("umi-1.10", "umi-0.10");
         assert_eq!(r.verify(t, mac), Err(INVALID));
         let (mut r, t) = fixture();
         r.assets[3].digest = format!("sha256:{}", "a".repeat(64));

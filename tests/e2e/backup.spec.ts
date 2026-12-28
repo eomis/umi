@@ -24,8 +24,10 @@ test('备份预览需确认，覆盖保留本机配置，示例不能导出', as
           created: 1700000000,
           schema: 9,
           messages: 1,
-          tasks: 1,
-          drafts: 1,
+          tasks: 2,
+          docs: 4,
+          dates: 3,
+          drafts: 0,
         }
       }
       if (key === 'cancel_restore') return
@@ -62,6 +64,11 @@ test('备份预览需确认，覆盖保留本机配置，示例不能导出', as
   await select('bad file')
   await expect(page.getByRole('alert')).toContainText('备份损坏')
   await select('umi')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('dt')).toHaveText(['消息', '事项', '资料', '日程', '草稿'])
+  await expect(dialog.locator('dd')).toHaveText(['1', '2', '4', '3', '0'])
+  await expect(dialog).toContainText('明文')
+  await expect(dialog).toContainText('重新授权工具')
   await expect(page.getByRole('button', { name: '确认覆盖并恢复' })).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -70,7 +77,7 @@ test('备份预览需确认，覆盖保留本机配置，示例不能导出', as
   await page.getByRole('checkbox').check()
   await click('确认覆盖并恢复')
   await expect(page.getByRole('dialog')).toContainText('before-restore.umi')
-  await click('重新载入 UMI')
+  await click('重新载入 umi')
   await expect(page.getByLabel('Message input')).toHaveValue('restored draft')
   expect(await page.evaluate(() => localStorage.getItem('umi.private'))).toBe('synthetic')
   expect(await page.evaluate(() => sessionStorage.getItem('committed'))).toContain('restored draft')
@@ -82,4 +89,49 @@ test('备份预览需确认，覆盖保留本机配置，示例不能导出', as
   await click('Settings')
   await click('Profile & access')
   await expect(page.getByText('Backup & restore')).toHaveCount(0)
+})
+
+test('English restore preview supports long filenames, keyboard approval and failure feedback', async ({
+  page,
+}) => {
+  await page.evaluate(() => localStorage.setItem('umi.language', 'en'))
+  await page.goto('/ui')
+  const trigger = page.getByRole('button', { name: 'Restore preview' })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Restore this backup?' })
+  await expect(dialog).toContainText('unencrypted')
+  await expect(dialog.locator('dt')).toHaveText([
+    'Messages',
+    'Tasks',
+    'Library',
+    'Events',
+    'Drafts',
+  ])
+  await expect(dialog.locator('dd')).toHaveText(['12,432', '103', '27', '19', '0'])
+  for (const [width, height] of [
+    [1280, 820],
+    [940, 630],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    expect(
+      await dialog
+        .locator('.dbody')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+    ).toBe(true)
+  }
+  const confirm = dialog.getByRole('button', { name: 'Replace and restore' })
+  await expect(confirm).toBeDisabled()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('checkbox')).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(confirm).toBeEnabled()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(confirm).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('Data changed')
+  await expect(confirm).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
 })

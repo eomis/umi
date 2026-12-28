@@ -1,4 +1,4 @@
-import { dayKey, type CalendarEntry } from './domain'
+import { dayKey, type CalendarItem, type CalendarEntry } from './domain'
 
 function wall(date: Date) {
   return dayKey(date) + 'T' + date.toTimeString().slice(0, 5)
@@ -65,7 +65,7 @@ export function parseCalendar(raw: string) {
     lines.at(-1)?.toUpperCase() !== 'END:VCALENDAR'
   )
     throw Error()
-  const events: { title: string; day: string; time: string; uid: string }[] = []
+  const events: CalendarItem[] = []
   let event: Map<string, string> | undefined,
     skipped = 0,
     alarm = false
@@ -107,6 +107,27 @@ export function parseCalendar(raw: string) {
   if (event || (!events.length && !skipped)) throw Error()
   return { events, skipped }
 }
+// Only accepted entries reserve their keys. A skipped event may share its other
+// key with a later, genuinely new entry. SQLite applies the same rule in order.
+export function planImport(dates: CalendarEntry[], events: CalendarItem[]) {
+  const uids = new Set(dates.map((d) => d.uid))
+  const key = ({ title, day, time }: Pick<CalendarItem, 'title' | 'day' | 'time'>) =>
+    day + ' ' + time + ' ' + title
+  const starts = new Set(dates.map(key))
+  const additions: CalendarItem[] = []
+  const duplicates: CalendarItem[] = []
+  for (const event of events) {
+    const start = key(event)
+    if (uids.has(event.uid) || starts.has(start)) {
+      duplicates.push(event)
+      continue
+    }
+    uids.add(event.uid)
+    starts.add(start)
+    additions.push(event)
+  }
+  return { additions, duplicates }
+}
 function escapeText(value: string) {
   return value
     .replace(/\\/g, '\\\\')
@@ -129,7 +150,7 @@ function fold(line: string) {
   return result
 }
 export function exportCalendar(dates: CalendarEntry[], namespace: string) {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//UMI//Calendar//EN']
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//umi//Calendar//EN']
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '') + 'Z'
   for (const e of dates) {
     const local = e.day + 'T' + e.time

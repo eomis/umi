@@ -93,11 +93,11 @@ pre,
   min-height: 1.65em;
 }
 .removed {
-  background: #fff0ea;
-  color: #85320b;
+  background: var(--diff-removed-bg);
+  color: var(--diff-removed-text);
 }
 .added {
-  background: #edf7ee;
-  color: #195f38;
+  background: var(--diff-added-bg);
+  color: var(--diff-added-text);
 }
 </style>

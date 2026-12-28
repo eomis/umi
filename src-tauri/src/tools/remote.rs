@@ -192,7 +192,7 @@ pub fn mcp(
         "initialize",
         json!({
             "protocolVersion":VERSION,"capabilities":{},
-            "clientInfo":{"name":"UMI","version":env!("CARGO_PKG_VERSION")}
+            "clientInfo":{"name":"umi","version":env!("CARGO_PKG_VERSION")}
         }),
         check()?,
     )?;

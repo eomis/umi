@@ -1,12 +1,12 @@
-# UMI
+# umi
 
 [English](README.md) · 简体中文
 
-UMI 是一款开源的桌面个人助理，支持 macOS 和 Windows。你可以在对话里和 UMI 商量一件事，之后打开对应的事项，就能接着看当时的讨论、后续进展和处理结果。
+umi 是一款开源的桌面个人助理，支持 macOS 和 Windows。你可以在对话里和 umi 商量一件事，之后打开对应的事项，就能接着看当时的讨论、后续进展和处理结果。
 
-UMI 用 Vue 和 TypeScript 编写界面，桌面端基于 Tauri 和 Rust，数据保存在本机的 SQLite 数据库中。启动应用无需注册账号。要让助理参与工作，请先[接入模型或本机 CLI](docs/providers.zh-CN.md)。每次请求时，模型服务会收到 UMI 发送的相关上下文。
+umi 用 Vue 和 TypeScript 编写界面，桌面端基于 Tauri 和 Rust，数据保存在本机的 SQLite 数据库中。启动应用无需注册账号。要让助理参与工作，请先[接入模型或本机 CLI](docs/providers.zh-CN.md)。每次请求时，模型服务会收到 umi 发送的相关上下文。
 
-[下载 UMI](https://github.com/eomis/umi/releases/latest) · [使用指南](docs/guide.zh-CN.md)
+[下载 umi](https://github.com/eomis/umi/releases/latest) · [使用指南](docs/guide.zh-CN.md)
 
 ## 从源码运行
 

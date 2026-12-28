@@ -24,7 +24,7 @@ env -i PATH=/usr/bin:/bin HOME="$D" PYTHONPATH="$D/src" "$D/env/bin/python" -B e
 cargo test --manifest-path src-tauri/Cargo.toml --locked --lib db::memory
 ```
 
-## UMI implementation
+## umi implementation
 
 Learning is on by default. The main chat model can suggest an observation with its existing reply. Notes only makes no model call and learns nothing automatically. The [local rules](../src-tauri/src/db/memory/learning.rs) require observations on three distinct days within 90 days before promoting a repeated habit. Evidence links let you revisit the source. Review, clear or disable learning in Settings.
 

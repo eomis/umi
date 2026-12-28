@@ -157,7 +157,9 @@ pub struct Draft {
     pub source: String,
 }
 mod actions;
+mod file_draft;
 pub(super) mod history;
+pub(super) mod overview;
 mod selection;
 use crate::context::{instruction, Budget};
 struct Snapshot<'a> {
@@ -561,44 +563,23 @@ impl Store {
         let mut trace = source.to_string();
         let mut document = None;
         let overview = p.action == "overview" && message.is_some() && s.scope.is_none();
+        let mut summary = None;
         match p.action.as_str() {
             "overview" if overview => {
-                let (pending,active)=tx.query_row("SELECT count(*) FILTER(WHERE status='mine'),count(*) FILTER(WHERE status='active') FROM tasks WHERE archived=0",[],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;
-                reply = if pending == 0 {
-                    "目前没有等你处理的事项。".to_owned()
-                } else {
-                    format!("有 {pending} 件事等你处理。")
-                };
-                if active > 0 {
-                    reply += &format!("另有 {active} 件正在进行。")
-                }
-                // A short, local action list. Dates are ordered by local time,
-                // then pins and recency break ties. Never infer a deadline.
-                let mut q=tx.prepare("SELECT t.id,t.title,coalesce(json_extract(t.properties,'$.下一步'),
-                        (SELECT json_extract(value,'$.text') FROM json_each(t.checklist)
-                         WHERE NOT json_extract(value,'$.done') ORDER BY key LIMIT 1),'')
-                      FROM tasks t LEFT JOIN dates d ON d.task=t.id AND d.acknowledged=0
-                      WHERE t.status='mine' AND t.archived=0 GROUP BY t.id
-                      ORDER BY min(d.day) IS NULL,min(d.day||d.time),t.pinned DESC,t.updated DESC,t.id DESC LIMIT 3")?;
-                let rows = q.query_map([], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                })?;
-                for row in rows {
-                    let (id, title, next) = row?;
-                    reply.push_str(&format!(
-                        "\nU-{id:03} · {}",
-                        title.replace(['\n', '\r'], " ")
-                    ));
-                    if !next.is_empty() && next != title {
-                        reply.push_str(&format!(" · {}", next.replace(['\n', '\r'], " ")));
-                    }
-                }
+                let snapshot = overview::rank(&tx)?.snapshot;
+                reply = snapshot.reply();
+                // This read-only receipt has no undo payload. Keep its snapshot
+                // separate from message text and out of future model prompts.
+                summary = Some(json!({"overview":snapshot}).to_string());
             }
 
+            "prepare_file" if !tentative && s.scope.is_some() && file_draft::requested(&raw) => {
+                document = Some(file_draft::prepare(&tx, &s, &p)?);
+                reply = "已存为事项资料。还没有写入文件夹。".into();
+            }
+            "prepare_file" => {
+                reply = "请在对应事项中说明要保存的文件和内容。".into();
+            }
             "delegate" if !tentative => {
                 // A writing request alone does not authorize changes to the work plan.
                 if !matches_any(
@@ -729,7 +710,9 @@ impl Store {
             _ => return Err(Error::Invalid),
         }
         let mut date_id = None;
-        if (p.action == "schedule" && !tentative || change.is_some() || document.is_some())
+        if (p.action == "schedule" && !tentative
+            || change.is_some()
+            || (p.action == "delegate" && document.is_some()))
             && (!p.day.is_empty() || !p.time.is_empty() || p.action == "schedule")
         {
             if p.status == "done"
@@ -771,12 +754,12 @@ impl Store {
                 reply.push_str(&format!("\n状态 · {}", actions::status_name(&p.status)?))
             }
         }
-        if message.is_some() && s.learning && !overview && p.action != "clarify" {
+        let learn =
+            s.learning && !overview && !matches!(p.action.as_str(), "clarify" | "prepare_file");
+        if message.is_some() && learn {
             memory::reject_pending(&tx, &raw)?;
         }
-        if let Some(id) =
-            message.filter(|_| s.learning && !overview && !tentative && p.action != "clarify")
-        {
+        if let Some(id) = message.filter(|_| learn && !tentative) {
             if quoted && memory::terms(&raw).is_disjoint(&memory::terms(&p.memory)) {
                 p.memory.clear();
             }
@@ -799,8 +782,8 @@ impl Store {
             None if reply.is_empty() => (0, None, "仅记录"),
             None => (0, None, "回复，未修改事项"),
         };
-        tx.execute("INSERT INTO receipts(message,comment,task,revision,previous,source,elapsed,outcome,document) VALUES(?,?,?,?,?,?,?,?,?)",
-         params![message,comment,linked,version,before,trace,elapsed,outcome,document])?;
+        tx.execute("INSERT INTO receipts(message,comment,task,revision,previous,source,elapsed,outcome,document,prior_fields) VALUES(?,?,?,?,?,?,?,?,?,?)",
+         params![message,comment,linked,version,before,trace,elapsed,outcome,document,summary])?;
         let receipt = tx.last_insert_rowid();
         if date_id.is_some() || before.is_some() {
             let prior = linked
