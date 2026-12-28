@@ -28,7 +28,9 @@ fn desktop() {
             println!("cargo:rerun-if-changed=src/desktop/windows.cpp");
             cc::Build::new()
                 .cpp(true)
-                .std("c++17")
+                // WinRT uses the standard coroutine headers on current MSVC.
+                .std("c++20")
+                .flag("/Zc:__cplusplus")
                 .flag("/EHsc")
                 .flag("/utf-8")
                 .file("src/desktop/windows.cpp")

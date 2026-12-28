@@ -1,4 +1,5 @@
 #define NOMINMAX
+#include <coroutine>
 #include <cstdint>
 #include <string>
 #include <windows.h>
