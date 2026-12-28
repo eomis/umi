@@ -47,7 +47,7 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "8.77.0",
     "vite": "^7.2",
-    "vitest": "^4",
+    "vitest": "^5",
     "vue-tsc": "^3"
   },
   "license": "MIT",
