@@ -56,9 +56,12 @@ test('The summary and its document survive reload, copy, narrow layout and navig
   await expect(viewer.locator('blockquote')).toHaveCount(1)
   await expect(viewer.locator('h3').last()).toHaveText('如何验证')
   await viewer.getByRole('button', { name: '复制代码' }).click()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('measureStartup')
+  // Windows exposes clipboard text with CRLF even when the source uses LF.
+  const clipboard = async () =>
+    (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n')
+  await expect.poll(clipboard).toContain('measureStartup')
   await viewer.getByRole('button', { name: '复制全文' }).click()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(report)
+  await expect.poll(clipboard).toBe(report)
   if (process.env.UMI_SHOTS)
     await page.screenshot({ animations: 'disabled', path: '.tools/answer.png' })
   await page.setViewportSize({ width: 940, height: 660 })
