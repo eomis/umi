@@ -1,0 +1,25 @@
+/* Utilities only. umi owns the WebView reset and uses the existing palette. */
+@import 'tailwindcss/theme.css' layer(theme) prefix(tw);
+@import 'tailwindcss/utilities.css' prefix(tw) source(none);
+@source '../';
+@theme inline {
+  --color-background: var(--sheet);
+  --color-foreground: var(--ink);
+  --color-card: var(--sheet);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--sheet);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--fill);
+  --color-primary-foreground: var(--on-fill);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--secondary);
+  --color-muted: var(--soft);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--tint);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--control-line);
+  --color-ring: var(--focus);
+  --radius-control: var(--control-radius);
+}

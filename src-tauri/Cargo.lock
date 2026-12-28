@@ -3568,6 +3568,7 @@ version = "0.9.3"
 dependencies = [
  "cc",
  "keyring",
+ "regex",
  "rquickjs",
  "rusqlite",
  "rustix",

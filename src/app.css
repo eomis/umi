@@ -17,19 +17,6 @@
 #nav > * {
   flex: none;
 }
-.finder {
-  border: 1px solid var(--line);
-  background: var(--sheet);
-  border-radius: 9px;
-  color: var(--faint);
-  font-size: 13.5px;
-  padding: 0 11px;
-  height: 36px;
-  margin-bottom: 19px;
-}
-.finder:hover {
-  border-color: var(--control-line);
-}
 kbd {
   font:
     12px -apple-system,
@@ -218,14 +205,10 @@ article + article {
   gap: 10px;
   margin-bottom: 5px;
 }
-.msg p,
 .me p,
 .comment p,
 .paper {
   white-space: pre-wrap;
-}
-.msg p {
-  max-width: 43em;
 }
 .actions {
   margin-top: 8px;
@@ -384,43 +367,6 @@ textarea {
   box-shadow: 0 1px 3px var(--shadow);
   color: var(--ink);
 }
-.board {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-.board > section {
-  min-width: 0;
-}
-.work h4 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 15px 3px;
-}
-.ticket {
-  flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  padding: 15px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  width: 100%;
-  margin-bottom: 12px;
-  box-shadow: 0 1px 3px var(--shadow-faint);
-  gap: 7px;
-}
-.ticket:hover {
-  border-color: var(--line-strong);
-}
-.ticket b {
-  font-size: 15px;
-}
-.ticket .line {
-  justify-content: space-between;
-  margin-bottom: 4px;
-  color: var(--faint);
-}
 .desc,
 .meta {
   font-size: 13px;
@@ -459,31 +405,6 @@ textarea {
   background: transparent;
   border: 1px solid var(--muted);
 }
-.list > section + section {
-  margin-top: 27px;
-}
-.list .ticket {
-  display: grid;
-  grid-template-columns: 13% 24% 1fr 16%;
-  gap: 10px;
-  align-items: center;
-  margin: 0;
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  border-top: 1px solid var(--line);
-  padding: 15px 4px;
-}
-.list .ticket:hover {
-  background: var(--soft);
-}
-.list .meta {
-  margin: 0;
-}
-.list .empty {
-  padding: 12px 0;
-  text-align: left;
-}
 .tabs {
   display: flex;
   gap: 27px;
@@ -503,8 +424,8 @@ textarea {
 }
 .entry {
   width: 100%;
-  border-bottom: 1px solid var(--line);
-  padding-block: 17px;
+  border-radius: var(--control-radius);
+  padding: 14px 10px;
   gap: 18px;
   text-align: left;
 }
@@ -548,8 +469,8 @@ textarea {
   justify-content: flex-start;
   text-align: left;
   width: 100%;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 13px 10px;
+  border-radius: 10px;
   gap: 13px;
   font-size: 14px;
 }
@@ -634,30 +555,9 @@ textarea {
   .page {
     padding-inline: 25px;
   }
-  .board {
-    gap: 10px;
-  }
-  .ticket {
-    padding: 12px;
-  }
   .conversation,
   .composer {
     max-width: calc(100% - 76px);
-  }
-}
-@media (max-width: 1070px) {
-  .board {
-    overflow-x: auto;
-    grid-template-columns: repeat(4, minmax(194px, 1fr));
-  }
-  .list .ticket {
-    grid-template-columns: 14% 25% 1fr;
-  }
-  .list .meta {
-    display: none;
-  }
-  .work {
-    padding: 26px 18px;
   }
 }
 #desk {
@@ -880,10 +780,8 @@ textarea {
 .by .icon:hover {
   color: var(--ink);
 }
-.by .avatar {
-  width: 23px;
-  height: 23px;
-  font-size: 11px;
+.personal .postbody {
+  padding-left: 0;
 }
 .by time {
   font-size: 12px;
@@ -1022,6 +920,10 @@ textarea {
 .fact .row .ell {
   flex: 1;
 }
+.fact .refline {
+  border-radius: 8px;
+  padding-inline: 6px;
+}
 .fact .refline:hover {
   background: var(--soft);
 }
@@ -1132,18 +1034,6 @@ textarea {
   color: var(--muted);
   gap: 7px;
 }
-#desk .commentHead .avatar {
-  width: 23px;
-  height: 23px;
-  font-size: 11px;
-}
-#desk .commentHead small {
-  font-size: 12px;
-  font-weight: 400;
-}
-#desk .inputarea form {
-  margin-left: 32px;
-}
 .by time {
   color: var(--faint);
 }
@@ -1190,9 +1080,6 @@ textarea {
     min-height: 25px;
     max-height: 60px;
   }
-  #desk .inputarea form {
-    margin-left: 0;
-  }
 }
 @media (min-width: 770px) and (max-width: 999px) {
   #desk.whole .zoom {
@@ -1238,7 +1125,7 @@ textarea {
   line-height: 1.6;
 }
 .askLine + .askLine {
-  border-top: 1px solid var(--line);
+  margin-top: 1px;
 }
 .askLine b,
 .askLine small {
@@ -1395,10 +1282,6 @@ dialog#desk::backdrop {
   gap: 6px;
   justify-self: start;
 }
-.status-control:focus-within {
-  outline: 2px solid var(--ink);
-  outline-offset: 4px;
-}
 .status-control select {
   position: absolute;
   inset: 0;
@@ -1456,13 +1339,6 @@ dialog#desk::backdrop {
   max-width: 75%;
   border-radius: 12px;
   box-shadow: 0 2px 12px var(--shadow-strong);
-}
-.board .desc,
-.list .desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
 }
 .event .ghost {
   max-width: 42%;
@@ -1544,7 +1420,7 @@ dialog#desk::backdrop {
 #commentBox .submitPost:disabled {
   opacity: 1;
 }
-/* The native macOS controls sit inside the first 84 px of this row. */
+/* The rail keeps the native window controls clear. */
 #nav {
   background: var(--soft);
   padding-inline: 14px;
@@ -1573,32 +1449,11 @@ dialog#desk::backdrop {
 #top .warn {
   color: var(--danger);
 }
-.mac-desktop #nav .brand {
-  height: 53px;
-  padding: 0 0 0 78px;
-  gap: 6px;
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: inherit;
-  margin-bottom: 6px;
-}
 .mac-desktop #app:not(:has(#nav)) #desk.whole .taskhead {
   padding-left: 92px;
 }
 [data-tauri-drag-region] {
   user-select: none;
-}
-.finder {
-  box-shadow: 0 1px 2px var(--shadow-faint);
-  border-color: var(--line);
-  height: 33px;
-  font-size: 13px;
-  margin-bottom: 15px;
-}
-.finder kbd {
-  font-size: 11px;
-  letter-spacing: 0.1px;
 }
 #nav .nav {
   font-size: 14px;
@@ -1670,7 +1525,7 @@ dialog#desk::backdrop {
   background: var(--fill-hover);
 }
 #main .me p,
-#main .msg p {
+#main .msg .agent-bubble {
   line-height: 1.78;
 }
 #main .msg .author {
@@ -1679,12 +1534,6 @@ dialog#desk::backdrop {
 #main .dayline {
   font-size: 11.5px;
   color: var(--faint);
-}
-#main .askLine {
-  border-radius: 0;
-}
-#main .askLine:hover {
-  background: var(--canvas);
 }
 #main .askLine small {
   color: var(--faint);
@@ -1697,15 +1546,6 @@ dialog#desk::backdrop {
 }
 #desk .facts {
   background: var(--canvas);
-}
-.work .ticket {
-  border-radius: 10px;
-  border-color: var(--line);
-  box-shadow: 0 1px 2px var(--shadow-faint);
-}
-.work .ticket:hover {
-  border-color: var(--control-line);
-  box-shadow: 0 2px 5px var(--shadow-soft);
 }
 @media (max-height: 680px) {
   #main.first + #composer {

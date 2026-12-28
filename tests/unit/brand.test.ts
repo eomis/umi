@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs'
+import { paths, pose } from '../../src/ui/soft'
 import { expect, it } from 'vitest'
 
 it('全局和 Vue 组件样式没有失效的变量引用', () => {
@@ -11,7 +12,7 @@ it('全局和 Vue 组件样式没有失效的变量引用', () => {
   expect([...used].filter((name) => !defined.has(name))).toEqual([])
 })
 
-it('猫头像、字标、动效和大小图标共用同一条轮廓', () => {
+it('软耳头像、字标、动效和大小图标共用同一条轮廓', () => {
   const source = (file: string) => readFileSync(file, 'utf8')
   const mark = source('public/umi-mark.svg')
   const outline = mark.match(/ d="(M[^"]+?Z)/)?.[1]
@@ -28,8 +29,9 @@ it('猫头像、字标、动效和大小图标共用同一条轮廓', () => {
     expect(art).toContain(outline)
     expect(art).not.toContain('#ffa565')
   }
-  expect(source('src/ui/UmiMark.vue')).toContain(outline)
-  expect(mark.match(/<circle /g)).toHaveLength(2)
+  const resting = paths(pose('idle', 0, undefined, true))
+  expect(resting[0]).toBe(outline)
+  expect(mark).toContain(resting.join(''))
 })
 
 it('Windows 图标包含六档尺寸且目录与 PNG 大小相符', () => {

@@ -12,16 +12,17 @@ import {
   CalendarDays,
   FolderClosed,
   Search,
-  X,
-  History,
+  MessageCircle,
   Pin,
   Settings,
-  Bell,
+  Archive,
   ChevronRight,
 } from '@lucide/vue'
 import { useWorkspace } from './workspace'
 import {
   itemTitle,
+  states,
+  type Status,
   type Message,
   type Task,
   type SettingsPage,
@@ -34,8 +35,14 @@ import Attention from './Attention.vue'
 import { dueEntries, reminderTarget } from './attention'
 import DesktopSettings from './DesktopSettings.vue'
 import { useDesktop } from './useDesktop'
+import UmiWordmark from './ui/UmiWordmark.vue'
 import UmiMark from './ui/UmiMark.vue'
 import Chat from './Chat.vue'
+import ChatViewer from './ChatViewer.vue'
+import { useViewer } from './viewer'
+import Input from './ui/Input.vue'
+import NavResize from './ui/NavResize.vue'
+import { usePanes, railMin, viewerMin, chatMin } from './ui/panes'
 import Board from './Board.vue'
 import TaskDetail from './TaskDetail.vue'
 import SearchPanel from './Search.vue'
@@ -49,7 +56,7 @@ const { data, error, ready, load, scan, change, writing, disconnected, reviewDue
 const nav = computed(
   () =>
     [
-      ['chat', null, tr('chat')],
+      ['chat', MessageCircle, tr('chat')],
       ['tasks', PanelsTopLeft, tr('tasks')],
       ['agenda', CalendarDays, tr('calendar')],
       ['files', FolderClosed, tr('library')],
@@ -58,17 +65,18 @@ const nav = computed(
 const config = computed(
   () =>
     [
-      ['model', Cable, tr('connections'), tr('assistant')],
+      ['model', Cable, tr('connections')],
       ['agent', Boxes, 'Agents'],
-      ['memory', Fingerprint, tr('memory'), tr('personal')],
+      ['memory', Fingerprint, tr('memory')],
       ['auth', ShieldCheck, tr('profileAccess')],
       ['general', Laptop, tr('general')],
+      ['archive', Archive, tr('archivedTasks')],
     ] as const,
 )
 type Screen = (typeof nav.value)[number][0]
 const screen = ref<Screen>('chat'),
-  settings = ref<SettingsPage | 'general'>(),
-  expanded = saved('recentPanel', false)
+  settings = ref<SettingsPage | 'general' | 'archive'>()
+const createStatus = ref<Status>('mine')
 const panel = ref<'create' | 'search' | 'date' | 'document' | 'inbox'>(),
   title = ref(''),
   description = ref(''),
@@ -124,7 +132,7 @@ const count = computed(
   () =>
     due.value.length +
     inbox.value.length +
-    pending.value.length +
+    pending.value.filter((r) => r.state !== 'running').length +
     (data.value.jobs?.filter((j) => !!j.reason && j.state !== 'cancelled').length ?? 0),
 )
 const tick = window.setInterval(clockTick, 30000)
@@ -136,9 +144,7 @@ onUnmounted(() => {
 const mac = /Mac/.test(navigator.platform)
 const chat = ref<InstanceType<typeof Chat>>()
 const showingChat = computed(() => !settings.value && screen.value === 'chat')
-const foreground = computed(() =>
-  current.value || panel.value === 'inbox' ? undefined : activity.overall.value,
-)
+const foreground = computed(() => (current.value ? undefined : activity.overall.value))
 const mainTitle = computed(() =>
   settings.value
     ? tr('settings')
@@ -161,12 +167,28 @@ function leave() {
   whole.value = false
   close()
 }
+const viewer = useViewer()
+const viewing = viewer.current
+const reading = computed(() => !!viewing.value && showingChat.value && !whole.value)
+const { widths, preferredRail, preferredViewer } = usePanes(reading)
+watch([widths, reading], () => chat.value?.preserveReadingPosition())
+function viewTask(id: number) {
+  viewer.visit({ kind: 'task', id })
+}
+watch(viewing, (target) => {
+  if (target?.kind !== 'task') return
+  const id = target.id
+  recent.value = [id, ...recent.value.filter((n) => n !== id)].slice(0, 30)
+  seen.value[id] = data.value.comments.filter((c) => c.task === id).at(-1)?.id || 0
+})
 function go(s: Screen) {
+  viewer.close()
   leave()
   settings.value = undefined
   screen.value = s
 }
-function configure(k: SettingsPage | 'general') {
+function configure(k: SettingsPage | 'general' | 'archive') {
+  viewer.close()
   if (k === 'model' && !example) void scan()
   leave()
   settings.value = k
@@ -178,7 +200,7 @@ function open(id: number, full = false, related = false) {
   else trail.value = []
   current.value = id
   whole.value = full
-  settings.value = undefined
+  if (settings.value !== 'archive') settings.value = undefined
   recent.value = [id, ...recent.value.filter((n) => n !== id)].slice(0, 30)
 }
 watch([current, () => data.value.comments], () => {
@@ -186,7 +208,13 @@ watch([current, () => data.value.comments], () => {
     seen.value[current.value] =
       data.value.comments.filter((c) => c.task === current.value).at(-1)?.id || 0
 })
-function createFrom(m?: Message, scope: number | null = null, root?: Task) {
+function createFrom(
+  m?: Message,
+  scope: number | null = null,
+  root?: Task,
+  status: Status = 'mine',
+) {
+  createStatus.value = status
   candidate.value = m
   title.value = m ? itemTitle(m.body) : ''
   description.value = m?.body.includes('\n') ? m.body : ''
@@ -198,6 +226,7 @@ async function create() {
   if (!title.value.trim()) return
   const id = await change({
     kind: 'create',
+    status: createStatus.value,
     title: title.value.trim(),
     description: description.value.trim(),
     source: candidate.value?.id ?? null,
@@ -235,11 +264,15 @@ function origin(id: number) {
   void nextTick(() => chat.value?.origin(id))
 }
 function keyboard(e: KeyboardEvent) {
-  if (e.isComposing || !ready.value) return
+  if (e.defaultPrevented || e.isComposing || !ready.value) return
   const shortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'
   if (document.querySelector(shortcut ? 'dialog[open]:not([data-detail])' : 'dialog[open]')) return
   if (e.key === 'Escape' && current.value) {
     back()
+    return
+  }
+  if (e.key === 'Escape' && viewing.value && !panel.value) {
+    viewer.close()
     return
   }
   if (!e.ctrlKey && !e.metaKey) return
@@ -269,30 +302,33 @@ onMounted(() => {
 onUnmounted(() => window.removeEventListener('keydown', keyboard))
 </script>
 <template>
-  <aside id="nav" :class="{ configuration: settings, narrow: !settings && !expanded }">
-    <div class="brand line" data-tauri-drag-region>
-      <UmiMark
-        v-if="settings || (expanded && screen !== 'chat')"
-        wordmark
-        :size="27"
-        data-tauri-drag-region
-      />
-      <span class="grow" data-tauri-drag-region />
-      <button
-        v-if="!settings && expanded"
-        class="icon"
-        :aria-label="tr('hideRecentTasks')"
-        @click="expanded = false"
-      >
-        <X :size="16" />
-      </button>
+  <aside
+    id="nav"
+    :class="{ configuration: settings }"
+    :style="
+      settings
+        ? undefined
+        : { width: widths.rail + 'px', minWidth: railMin + 'px', flexShrink: reading ? 1 : 0 }
+    "
+  >
+    <div class="brand" data-tauri-drag-region>
+      <template v-if="!settings">
+        <UmiWordmark />
+        <button
+          class="icon"
+          :aria-label="mac ? tr('searchK') : tr('searchCtrlK')"
+          :title="mac ? tr('searchK') : tr('searchCtrlK')"
+          @click="search"
+        >
+          <Search :size="18" />
+        </button>
+      </template>
     </div>
     <template v-if="settings">
       <button class="return-home" :aria-label="tr('backToUmi')" @click="settings = undefined">
         <ArrowLeft :size="16" />{{ tr('backToUmi') }}
       </button>
-      <template v-for="[k, icon, label, group] in config" :key="k">
-        <h5 v-if="group">{{ group }}</h5>
+      <template v-for="[k, icon, label] in config" :key="k">
         <button
           class="nav"
           :aria-current="settings === k ? 'page' : undefined"
@@ -311,69 +347,41 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </div>
     </template>
     <template v-else>
-      <button
-        class="finder"
-        :aria-label="mac ? tr('searchK') : tr('searchCtrlK')"
-        :title="mac ? tr('searchK') : tr('searchCtrlK')"
-        @click="search"
-      >
-        <Search :size="expanded ? 16 : 19" /><span>{{ tr('search') }}</span
-        ><kbd v-if="expanded">{{ mac ? '⌘' : 'Ctrl' }} K</kbd>
-      </button>
-      <button
-        v-for="[k, icon, label] in nav"
-        :data-nav="k"
-        :key="k"
-        :aria-current="(whole ? 'tasks' : screen) === k ? 'page' : undefined"
-        class="nav"
-        :class="{ active: (whole ? 'tasks' : screen) === k }"
-        @click="go(k)"
-      >
-        <component v-if="icon" :is="icon" class="i" :size="expanded ? 18 : 20" />
-        <img
-          v-else
-          class="nav-cat"
-          :src="!whole && screen === 'chat' ? '/umi-mark-compact.svg' : '/umi-nav.svg'"
-          :width="expanded ? 20 : 22"
-          :height="expanded ? 20 : 22"
-          alt=""
-          draggable="false"
-        /><span>{{ label }}</span
-        ><span v-if="k === 'tasks' && mine.length" class="count">{{ mine.length }}</span>
-      </button>
-      <button
-        v-if="!expanded && available.length"
-        class="nav recent-button"
-        @click="expanded = true"
-        :title="tr('pinnedAndRecentTasks')"
-        :aria-label="tr('showPinnedAndRecentTasks')"
-      >
-        <History class="i" :size="19" /><span>{{ tr('recent') }}</span>
-      </button>
-      <template v-if="expanded">
-        <template
-          v-for="group in [
-            { name: tr('pinned'), items: available.filter((t) => t.pinned) },
-            { name: tr('recentTasks'), items: recentTasks },
-          ]"
-          :key="group.name"
+      <template v-for="[k, icon, label] in nav" :key="k">
+        <button
+          :data-nav="k"
+          :aria-label="label"
+          :aria-current="(whole ? 'tasks' : screen) === k ? 'page' : undefined"
+          class="nav"
+          :class="{ active: (whole ? 'tasks' : screen) === k }"
+          @click="go(k)"
         >
-          <h5 v-if="group.items.length">{{ group.name }}</h5>
-          <button
-            v-for="t in group.items"
-            :key="t.id"
-            class="sideitem"
-            :title="t.title"
-            :class="{ selected: current === t.id, hasResult: unread.has(t.id) }"
-            @click="open(t.id, true)"
-          >
-            <Pin v-if="t.pinned" class="i" :size="14" /><StatusMark
-              v-else
-              :status="t.status"
-              compact
-            /><span class="ell">{{ t.title }}</span>
-          </button>
-        </template>
+          <component :is="icon" class="i" :size="18" /><span>{{ label }}</span
+          ><span v-if="k === 'tasks' && mine.length" class="count">{{ mine.length }}</span>
+        </button>
+      </template>
+      <template
+        v-for="group in [
+          { name: tr('pinned'), items: available.filter((t) => t.pinned) },
+          { name: tr('recentTasks'), items: recentTasks },
+        ]"
+        :key="group.name"
+      >
+        <h5 v-if="group.items.length">{{ group.name }}</h5>
+        <button
+          v-for="t in group.items"
+          :key="t.id"
+          class="sideitem"
+          :title="t.title"
+          :class="{ selected: current === t.id, hasResult: unread.has(t.id) }"
+          @click="open(t.id, true)"
+        >
+          <Pin v-if="t.pinned" class="i" :size="14" /><StatusMark
+            v-else
+            :status="t.status"
+            compact
+          /><span class="ell">{{ t.title }}</span>
+        </button>
       </template>
       <div class="profile">
         <button
@@ -382,26 +390,49 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
           :title="tr(hasUpdate ? 'updateAvailable' : 'settings')"
           @click="configure(hasUpdate ? 'general' : 'model')"
         >
-          <Settings class="i" :size="expanded ? 18 : 20" /><b v-if="expanded">{{
-            tr('settings')
-          }}</b>
+          <Settings class="i" :size="19" /><b>{{ tr('settings') }}</b>
           <span v-if="hasUpdate" class="update-dot" />
         </button>
       </div>
     </template>
   </aside>
-  <div v-show="!whole" class="main" id="workspace">
-    <header id="top" data-tauri-drag-region :class="{ minimal: !settings && !expanded }">
-      <div v-if="showingChat" class="chat-identity" data-tauri-drag-region>
+  <NavResize
+    v-if="!settings"
+    side="nav"
+    :width="widths.rail"
+    :minimum="railMin"
+    :maximum="widths.railMax"
+    @resize="preferredRail = $event"
+  />
+  <div
+    v-show="!whole"
+    class="main"
+    :class="{ reading }"
+    :style="reading ? { minWidth: chatMin + 'px' } : undefined"
+    id="workspace"
+  >
+    <header id="top" data-tauri-drag-region>
+      <button
+        v-if="showingChat"
+        class="chat-identity alert-button"
+        :title="tr('umiPanel')"
+        :aria-label="tr('umiPanel')"
+        :aria-description="count ? count + tr('updatesAlt') : tr('noUpdates')"
+        aria-haspopup="dialog"
+        :aria-expanded="panel === 'inbox'"
+        @click="panel = 'inbox'"
+      >
         <UmiMark
-          :motion="current || panel === 'inbox' ? undefined : (foreground?.motion ?? 'idle')"
+          :motion="foreground?.motion ?? (chat?.composing ? 'listening' : 'idle')"
+          interactive
           :size="38"
           :alt="tr('umi')"
         />
         <small v-if="foreground && foreground.lane" class="agent-progress" role="status"
           >{{ tr('task') }} {{ foreground.label }}</small
         >
-      </div>
+        <span v-if="count" class="alert-count">{{ count > 99 ? '99+' : count }}</span>
+      </button>
       <strong v-else data-tauri-drag-region>{{ mainTitle }}</strong>
       <template v-if="settings"
         ><ChevronRight class="crumb" :size="14" /><span class="subpage" data-tauri-drag-region>{{
@@ -420,18 +451,6 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <span v-if="disconnected" class="live warn" role="status">{{
         tr('connectionUnavailableCheckSettings')
       }}</span>
-      <button
-        class="icon alert-button"
-        v-if="!settings || count"
-        :title="tr('updates')"
-        :aria-description="count ? count + tr('updatesAlt') : tr('noUpdates')"
-        :aria-label="tr('updates')"
-        @click="panel = 'inbox'"
-      >
-        <Bell :size="17" /><span v-if="count" class="alert-count">{{
-          count > 99 ? '99+' : count
-        }}</span>
-      </button>
       <button class="sample" v-if="example" @click="exitExample">{{ tr('exitDemo') }}</button>
     </header>
     <main v-if="!ready">
@@ -443,6 +462,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     <template v-else>
       <main v-if="settings" :key="settings">
         <DesktopSettings v-if="settings === 'general'" :controls="controls" />
+        <Board v-else-if="settings === 'archive'" archived :unread="unread" @open="open" />
         <Connections
           v-else
           :page="settings"
@@ -455,19 +475,47 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         v-else-if="screen === 'chat'"
         ref="chat"
         :mine="mine"
-        @open="open"
+        @open="viewTask"
+        @read="viewer.visit($event)"
+        @web="viewer.visit({ kind: 'web', url: $event })"
         @create="createFrom"
         @board="go('tasks')"
         @agenda="go('agenda')"
         @date="editor('date', $event)"
-        @document="editor('document', $event)"
+        @document="viewer.visit({ kind: 'document', id: $event.id })"
       />
       <main v-else-if="screen === 'tasks'">
-        <Board :unread="unread" @open="open" @create="createFrom(undefined, $event)" />
+        <Board
+          :unread="unread"
+          @open="open"
+          @create="(space, status) => createFrom(undefined, space, undefined, status)"
+        />
       </main>
       <main v-else :key="screen"><Library :page="screen" @edit="editor" @open="open" /></main>
     </template>
   </div>
+  <NavResize
+    v-if="reading"
+    side="viewer"
+    :minimum="viewerMin"
+    :maximum="widths.viewerMax"
+    :width="widths.viewer"
+    @resize="preferredViewer = $event"
+  />
+  <ChatViewer
+    :style="{ flexBasis: widths.viewer + 'px', minWidth: viewerMin + 'px' }"
+    v-if="viewing && showingChat"
+    v-show="!whole"
+    :target="viewing"
+    :can-back="viewer.canBack.value"
+    :can-forward="viewer.canForward.value"
+    @visit="viewer.visit"
+    @back="viewer.move(-1)"
+    @forward="viewer.move(1)"
+    @close="viewer.close"
+    @expand="open($event)"
+    @document="editor('document', $event)"
+  />
   <TaskDetail
     v-if="selected"
     :key="selected.id"
@@ -495,7 +543,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <p v-if="parent">{{ tr('parent') }} {{ parent.title }}</p>
         <label
           >{{ tr('taskTitle')
-          }}<input
+          }}<Input
             v-model="title"
             maxlength="120"
             autofocus
@@ -511,6 +559,12 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
             :placeholder="tr('addContextOrAnExpectedOutcome')"
           />
         </label>
+        <label v-if="!candidate && !parent"
+          >{{ tr('taskStatus')
+          }}<select v-model="createStatus">
+            <option v-for="(text, key) in states" :key="key" :value="key">{{ text }}</option>
+          </select></label
+        >
         <label
           >{{ tr('space')
           }}<select v-model="space">
@@ -532,6 +586,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
   </Dialog>
   <SearchPanel
     v-else-if="panel === 'search'"
+    :recent="recentTasks"
     @close="close"
     @open="jump"
     @origin="origin"
@@ -539,12 +594,20 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
   />
   <Attention
     v-else-if="panel === 'inbox'"
+    :chat="showingChat"
     :items="inbox"
     :dates="due"
+    @preview="
+      (id) => {
+        close()
+        viewTask(id)
+      }
+    "
     @open="open"
     @origin="origin"
     @date="editor('date', $event)"
     @connect="configure('model')"
+    @configure="configure"
     @close="close"
   />
   <EntryEditor

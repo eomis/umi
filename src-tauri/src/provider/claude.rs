@@ -23,6 +23,7 @@ pub(super) fn probe(path: &Path) -> Result<Probe, String> {
         "未确认登录，请在终端运行 claude auth login"
     };
     Ok(Probe {
+        efforts: Default::default(),
         limits: vec![],
         version: version.trim().to_owned(),
         status: state.into(),
@@ -33,6 +34,7 @@ pub(super) fn infer(
     path: &Path,
     req: &Request,
     model: Option<&str>,
+    effort: Option<Effort>,
     usage: &mut Usage,
 ) -> Result<String, String> {
     let schema = req.schema.to_string();
@@ -54,6 +56,9 @@ pub(super) fn infer(
         "--json-schema",
         &schema,
     ];
+    if let Some(level) = effort {
+        args.extend(["--effort", level.key()]);
+    }
     if let Some(m) = model.filter(|x| !x.is_empty()) {
         args.extend(["--model", model_name(m)?])
     }

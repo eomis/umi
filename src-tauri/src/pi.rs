@@ -1,5 +1,7 @@
 //! Embedded Pi worker. The desktop process keeps the model transport and all
 //! write authority. Each isolated worker is scoped to one bounded run.
+use crate::tools::browse::{Folders, MAX_STEPS, NAMES};
+const FRAMES: usize = 2 * MAX_STEPS + 2;
 use rquickjs::{Context, Function, Promise, Runtime};
 use serde::Deserialize;
 use serde_json::json;
@@ -58,7 +60,7 @@ fn serve() -> Outcome<()> {
     let machine = Machine::new()?;
     let mut reader = io::stdin().lock();
     let mut writer = io::stdout().lock();
-    for _ in 0..4 {
+    for _ in 0..FRAMES {
         let mut msg = String::new();
         reader
             .by_ref()
@@ -123,7 +125,7 @@ mod ipc {
             let mut response = String::new();
             self.reader
                 .by_ref()
-                .take(1024)
+                .take(16384)
                 .read_line(&mut response)
                 .map_err(|_| FAILED)?;
             if !response.ends_with('\n') {
@@ -144,31 +146,50 @@ mod ipc {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Event {
     Infer,
-    ReadTask { task: i64 },
+    ReadTask {
+        task: i64,
+    },
+    Local {
+        name: String,
+        path: String,
+        query: String,
+        offset: u64,
+    },
     Finish,
 }
 pub fn run(
     input: &str,
     worker: bool,
-    mut infer: impl FnMut(Option<&serde_json::Value>) -> Outcome<String>,
+    folders: Option<&Folders>,
+    mut infer: impl FnMut(Option<&serde_json::Value>, &[serde_json::Value]) -> Outcome<String>,
     inspect: impl FnOnce(i64) -> Outcome<serde_json::Value>,
 ) -> Outcome<String> {
     #[cfg(test)]
     let runner = Machine::new()?;
     #[cfg(not(test))]
     let mut runner = ipc::Worker::new()?;
-    let mut frame = json!({"text":input,"worker":worker}).to_string();
+    let folders = folders.filter(|_| !worker);
+    let mut trail = vec![];
+    let mut frame =
+        json!({"text":input,"worker":worker,"turns":MAX_STEPS+1,"local":folders.map(|_|NAMES)})
+            .to_string();
     let mut result = None;
     let mut detail = None;
     let mut inspect = Some(inspect);
-    for _ in 0..4 {
+    for _ in 0..FRAMES {
         let event = serde_json::from_str(&runner.step(&frame)?).map_err(|_| FAILED)?;
         match event {
             Event::Infer if result.is_none() => {
-                let raw = infer(detail.as_ref())?;
+                let raw = infer(detail.as_ref(), &trail)?;
                 let value: serde_json::Value =
                     serde_json::from_str(&raw).map_err(|_| "模型未返回有效结论，已保留原文。")?;
-                if value["action"] == "inspect" && (worker || detail.is_some()) {
+                let action = value["action"].as_str().unwrap_or_default();
+                if NAMES.contains(&action)
+                    && (folders.is_none() || detail.is_some() || trail.len() >= MAX_STEPS)
+                {
+                    return Err("本轮无法继续读取文件。".into());
+                }
+                if action == "inspect" && (worker || detail.is_some() || !trail.is_empty()) {
                     return Err("已达到本轮查阅上限。".into());
                 }
                 frame = value.to_string();
@@ -181,6 +202,27 @@ pub fn run(
                 let item = inspect.take().ok_or(FAILED)?(task)?;
                 frame = item.to_string();
                 detail = Some(item);
+            }
+            Event::Local {
+                name,
+                path,
+                query,
+                offset,
+            } if !worker && detail.is_none() && trail.len() < MAX_STEPS => {
+                // Check every argument against the selected model's actual proposal.
+                let raw = result.take().ok_or(FAILED)?;
+                let plan: serde_json::Value = serde_json::from_str(&raw).map_err(|_| FAILED)?;
+                if !NAMES.contains(&name.as_str())
+                    || plan["action"] != name
+                    || plan["path"].as_str().unwrap_or("~") != path
+                    || plan["query"].as_str().unwrap_or_default() != query
+                    || plan["offset"].as_u64().unwrap_or_default() != offset
+                {
+                    return Err(FAILED.into());
+                }
+                let item = folders.ok_or(FAILED)?.execute(&plan);
+                frame = item.to_string();
+                trail.push(item);
             }
             Event::Finish => {
                 let raw = result.ok_or(FAILED)?;

@@ -62,6 +62,7 @@ fn bundled_models(path: &Path) -> Option<Vec<String>> {
 pub(super) fn catalog(path: &Path) -> Result<Probe, String> {
     if let Some(models) = bundled_models(path) {
         return Ok(Probe {
+            efforts: Default::default(),
             limits: vec![],
             version: String::new(),
             status: "安装包候选".into(),
@@ -89,6 +90,7 @@ fn help_probe(path: &Path, timeout: Duration) -> Result<Probe, String> {
         return Err("当前 CodeBuddy 版本缺少所需的调用参数。".into());
     }
     Ok(Probe {
+        efforts: Default::default(),
         limits: vec![],
         version: String::new(),
         status: "支持受限调用，未验证登录".into(),
@@ -99,9 +101,10 @@ pub(super) fn infer(
     path: &Path,
     req: &Request,
     model: Option<&str>,
+    effort: Option<Effort>,
     usage: &mut Usage,
 ) -> Result<String, String> {
-    let result = invoke(path, req, model, usage);
+    let result = invoke(path, req, model, effort, usage);
     LAST.store(
         match &result {
             Ok(_) => 1,
@@ -117,6 +120,7 @@ fn invoke(
     path: &Path,
     req: &Request,
     model: Option<&str>,
+    effort: Option<Effort>,
     usage: &mut Usage,
 ) -> Result<String, String> {
     let mut args = vec![
@@ -135,19 +139,48 @@ fn invoke(
         "--system-prompt",
         &req.system,
     ];
+    if let Some(level) = effort {
+        args.extend(["--effort", level.key()]);
+    }
     if let Some(m) = model.filter(|x| !x.is_empty()) {
         args.extend(["--model", model_name(m)?])
     }
     let raw = run(path, &args, req.input.clone(), DEADLINE)?;
-    let data: Value = serde_json::from_str(raw.trim()).map_err(|_| "CodeBuddy 输出格式不兼容。")?;
-    *usage = Usage::cli(&data);
-    if data["is_error"] == true || data["isError"] == true {
+    parse_result(&raw, usage)
+}
+
+// Current builds emit an event array. Older versions returned a single result.
+// Ignore intermediate messages even when the last request fails.
+fn parse_result(raw: &str, usage: &mut Usage) -> Result<String, String> {
+    let response: Value =
+        serde_json::from_str(raw.trim()).map_err(|_| "CodeBuddy 输出格式不兼容。")?;
+    let data = match &response {
+        Value::Array(events) => events
+            .last()
+            .filter(|e| e["type"] == "result")
+            .ok_or("CodeBuddy 未返回文本。")?,
+        _ => &response,
+    };
+    *usage = Usage::cli(data);
+    if data["is_error"] == true
+        || data["isError"] == true
+        || data["subtype"].as_str().is_some_and(|s| s != "success")
+    {
         return Err("CodeBuddy 调用失败，请检查登录和模型配置。".into());
     }
     data["result"]
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| "CodeBuddy 未返回文本。".into())
+}
+
+#[test]
+fn reads_final_result_only() {
+    let read = |s: &str| parse_result(s, &mut Usage::default());
+    assert_eq!(read(r#"[{"role":"user","content":"private"},{"type":"result","subtype":"success","result":"done"}]"#).unwrap(),"done");
+    assert!(read(r#"[{"type":"message","result":"not final"}]"#).is_err());
+    assert!(read(r#"[{"type":"result","is_error":true,"result":"partial"}]"#).is_err());
+    assert!(read("[]").is_err());
 }
 
 #[cfg(all(test, unix))]
@@ -158,6 +191,7 @@ fn restricted_print_mode() {
     let path = tmp.path().join("cli");
     fs::write(&path,r#"#!/bin/sh
 test "$1" = --print && test "$4" = --tools && test -z "$5" && test "$6" = --strict-mcp-config || exit 3
+echo "$*" | grep -Fq -- '--effort medium' || exit 4
 cat | grep -q 'fixture' || exit 2
 echo '{"result":"structured result","is_error":false}'
 "#).unwrap();
@@ -167,6 +201,7 @@ echo '{"result":"structured result","is_error":false}'
             &path,
             &Request::new(&json!({"input":"fixture"})),
             Some("test"),
+            Some(Effort::Medium),
             &mut Usage::default()
         )
         .unwrap(),

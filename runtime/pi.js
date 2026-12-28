@@ -1,7 +1,7 @@
 // Only JSON crosses this boundary. No Node builtins, credentials, database or network.
 import { runAgentLoop } from '@earendil-works/pi-agent-core'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
-import { int, obj } from '@earendil-works/pi-schema'
+import { int, obj, str } from '@earendil-works/pi-schema'
 
 globalThis.performance ??= { now: () => Date.now() }
 globalThis.structuredClone ??= (value) => JSON.parse(JSON.stringify(value))
@@ -24,6 +24,23 @@ const inspect = {
     return { content: [{ type: 'text', text: detail }], details: { task } }
   },
 }
+let local = []
+let sequence = 0
+function fileTool(name) {
+  return {
+    name,
+    label: name,
+    description: 'Read-only local context',
+    parameters: obj(
+      { path: str(), query: str(), offset: int({ minimum: 0 }) },
+      { additionalProperties: false },
+    ),
+    async execute(_id, args) {
+      const text = await exchange({ op: 'local', name, ...args })
+      return { content: [{ type: 'text', text }], details: { name } }
+    },
+  }
+}
 const model = { api: 'umi', id: 'selected', provider: 'umi' }
 const usage = {
   input: 0,
@@ -41,7 +58,11 @@ async function streamFn(_, context) {
   if (last.role === 'toolResult' && last.isError) throw Error('tool failed')
   const raw = await exchange({ op: 'infer' })
   const plan = JSON.parse(raw)
-  const tool = plan.action === 'inspect'
+  const inspectTask = plan.action === 'inspect'
+  const tool = inspectTask || local.includes(plan.action)
+  const args = inspectTask
+    ? { task: plan.task }
+    : { path: plan.path ?? '~', query: plan.query ?? '', offset: plan.offset ?? 0 }
   const message = {
     ...model,
     model: model.id,
@@ -50,7 +71,14 @@ async function streamFn(_, context) {
     usage,
     stopReason: tool ? 'toolUse' : 'stop',
     content: tool
-      ? [{ type: 'toolCall', id: 'inspect-1', name: inspect.name, arguments: { task: plan.task } }]
+      ? [
+          {
+            type: 'toolCall',
+            id: 'tool-' + ++sequence,
+            name: inspectTask ? inspect.name : plan.action,
+            arguments: args,
+          },
+        ]
       : [{ type: 'text', text: raw }],
   }
   const stream = createAssistantMessageEventStream()
@@ -60,7 +88,8 @@ async function streamFn(_, context) {
   return stream
 }
 async function start(input) {
-  const tools = input.worker ? [] : [inspect]
+  local = input.local ?? []
+  const tools = input.worker ? [] : [inspect, ...local.map(fileTool)]
   let turns = 0
   await runAgentLoop(
     [{ role: 'user', content: input.text, timestamp: Date.now() }],
@@ -70,8 +99,8 @@ async function start(input) {
       convertToLlm: (messages) => messages,
       toolExecution: 'sequential',
       finishTurn({ toolResults }) {
-        if (++turns > 2 || toolResults.some((t) => t.isError)) throw Error('invalid turn')
-        if (turns === 2 || !toolResults.length) return { action: 'end' }
+        if (++turns > input.turns || toolResults.some((t) => t.isError)) throw Error('invalid turn')
+        if (turns === input.turns || !toolResults.length) return { action: 'end' }
       },
     },
     () => {},

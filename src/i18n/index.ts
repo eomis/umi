@@ -74,6 +74,8 @@ export function systemReply(text: string) {
       (lines.length ? '\n' + lines.join('\n') : '')
     )
   }
+  const delivered = /^已将《(.+)》存入事项资料。$/.exec(text)
+  if (delivered) return 'Saved “' + delivered[1] + '” to the task.'
   const receipt = /^已新建「(.+)」。$/.exec(text)
   if (receipt) return 'Created “' + receipt[1] + '”.'
   return label(text)
@@ -83,6 +85,7 @@ export function systemReply(text: string) {
 // model responses intact, including the task and checklist names.
 export function systemComment(c: { role: string; body: string; run?: unknown }) {
   if (locale.value !== 'en' || c.role !== 'assistant') return c.body
+  if (c.run && /^已将《.+》存入事项资料。$/.test(c.body)) return systemReply(c.body)
   if (c.run)
     return c.body === zh.fileDraftSaved || c.body === zh.fileDraftClarify ? label(c.body) : c.body
   const [first = '', ...lines] = c.body.split('\n')

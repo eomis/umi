@@ -78,6 +78,11 @@ Start from a clean profile. Browser tests use synthetic IPC. Native tests use te
 | D70 | Move a backup both ways. Check counts, links, images, drafts, paused jobs and grant isolation.      | db/backup/tests.rs, backup.spec.ts, backup.test.ts          |
 | D71 | Reject corruption or conflicts. Roll back partial writes and recover after interruption.            | db/backup/tests.rs, backup.test.ts                          |
 | D72 | Simulate a release, reject wrong commits and failed notarization, resume without replacing assets.  | release.test.mjs                                            |
+| D73 | Switch model and reasoning level per agent. Preserve the provider model ID.                         | settings-models.spec.ts                                     |
+| D74 | Move cards by keyboard or drag. Keep filters across views and find archives in settings.            | board.spec.ts                                               |
+| D75 | Resize both panes. Open a task, file and web page without losing the draft.                         | viewer.spec.ts                                              |
+| D76 | Open the report from a short reply. Reload and follow up using its text.                            | replies.spec.ts, db/flows.rs                                |
+| D77 | Keep local analysis read-only. Block embedded HTML and remote images.                               | replies.spec.ts, harness.rs                                 |
 
 ## Assistant regression scenarios
 

@@ -20,9 +20,9 @@ it('停止和旧 Channel 的事件不影响新尝试及并行事项', () => {
   old.finish(true)
   expect(a.forLane(0)?.motion).toBe('thinking')
   retry.progress('inspecting')
-  expect(a.forLane(0)?.motion).toBe('working')
+  expect(a.forLane(0)?.motion).toBe('reading')
   retry.finish(false)
-  expect(a.forLane(0)).toBeUndefined()
+  expect(a.forLane(0)?.motion).toBe('blocked')
   other.finish(true)
   expect(a.forLane(4)?.motion).toBe('done')
   scope.stop()
@@ -43,7 +43,7 @@ it('定时执行只在运行时动，核对前不点头，已有结果不回放'
           due: 100,
           attempt: 1,
           agent: '',
-          reason: '',
+          reason: state === 'prepared' ? 'review' : '',
           state,
           preview: null,
         },
@@ -61,9 +61,9 @@ it('定时执行只在运行时动，核对前不点头，已有结果不回放'
     ] as const)
       expect(await update(state)).toBeUndefined()
     expect(await update('running')).toBe('working')
-    expect(await update('prepared')).toBeUndefined()
+    expect(await update('prepared')).toBe('waiting')
     expect(await update('succeeded')).toBe('done')
-    vi.advanceTimersByTime(700)
+    vi.advanceTimersByTime(1400)
     expect(await update('succeeded')).toBeUndefined()
   } finally {
     scope.stop()

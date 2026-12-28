@@ -14,7 +14,7 @@ If the file was created but the receipt could not be saved, the result still sho
 
 ## Permission scope
 
-Permissions start off. **All tasks share the same folder and permissions until you quit umi.** Closing the window while umi stays in the tray keeps the grants active. Each action requires separate approval. Saving or revoking access cancels pending approvals across all tasks and stops waiting for running tools. Already sent requests can still take effect.
+Task tool permissions start off. [Read access in chat](guide.md) is separate and starts on. **All tasks share the same folder and permissions until you quit umi.** Closing the window while umi stays in the tray keeps the grants active. Each action requires separate approval. Saving or revoking access cancels pending approvals across all tasks and stops waiting for running tools. Already sent requests can still take effect.
 
 Use **Task actions → Task tools** to run a tool manually. Manage local access there or open **Settings → Agents → Permissions** for all options, including MCP. **Revoke all** appears only when access is active.
 

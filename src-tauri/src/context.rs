@@ -18,7 +18,7 @@ impl Budget {
                 .expect("Pi window metadata")
         });
         let key = match p {
-            Provider::OpenAI { base, model }
+            Provider::OpenAI { base, model, .. }
                 if base.trim_end_matches('/') == "https://api.openai.com/v1" =>
             {
                 Some(("openai", model))
@@ -172,10 +172,12 @@ mod tests {
     #[test]
     fn registry_and_unknown_routes_have_distinct_limits() {
         let known = Budget::model(&Provider::OpenAI {
+            effort: None,
             base: "https://api.openai.com/v1".into(),
             model: "gpt-4o".into(),
         });
         let proxy = Budget::model(&Provider::OpenAI {
+            effort: None,
             base: "https://example.test/v1".into(),
             model: "gpt-4o".into(),
         });

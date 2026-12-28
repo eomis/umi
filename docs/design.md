@@ -4,11 +4,13 @@
 
 ## One conversation
 
-Keep the main navigation compact. Chat shows a centered umi mark and task links. Open a task in a centered dialog from chat or the board, then expand for sustained work. Use comments to record inputs and conclusions. Model selection belongs in Settings. The bell collects actions that need a decision.
+Keep the main navigation compact. Chat shows a centered umi mark and task links. Preview tasks, documents and HTTPS links beside chat. Expand a task into the same centered dialog used on the board. Keep chat, its draft and the viewer in place. Use comments to record inputs and conclusions. Model selection belongs in Settings. The chat avatar shows the model, work by umi, reminders and settings shortcuts. Keep a single settings list with archived tasks at the end. Messages fade under the header as they scroll. Keep native window controls clear. Keep the sidebar open with the wordmark and Search above the outline navigation icons. Use a neutral fill on the selected row. The sidebar ranges from 196 to 384 px. Reserve 680 px for the main area when the viewer is closed. With the viewer open, keep at least 420 px for chat and 300 px for the viewer. Arrow keys, Home and End move the divider. Enter or a double-click resets either divider. The sidebar defaults to 228 px and the viewer to 34% of the window.
+
+In task details, add a property from the Properties section. Each other section has its own add action. The task menu handles editing, tools, follow-ups and archiving.
 
 ## Assets and motion
 
-Use the same solid cat silhouette in the title bar, task comments and app icon. Keep text and surfaces neutral. Use the small accent for attention, and include text for status. Thinking and execution poses follow run events. Ignore stale events and respect reduced motion. See [UI conventions](../CONTRIBUTING.md#desktop-ui).
+The soft ears, wordmark and app icons share one silhouette from `src/ui/soft.ts`. [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) supplies gaze and pose blending. The [Bloub transition notes](https://github.com/jeremy-prt/bloub/blob/main/docs/architecture.md) informed the choice to resume at the last visible pose. Only the chat header follows the pointer. It rests after 90 seconds of inactivity and wakes on interaction. The avatar listens while you type. Active work takes precedence. Reading, delegation, review and failure have distinct poses. A single nod follows a saved result. Static marks stay still. Keep text and surfaces neutral. Use the small accent for attention, and include text for status. Thinking and execution poses follow run events. Ignore stale events and respect reduced motion. See [UI conventions](../CONTRIBUTING.md#desktop-ui).
 
 Run `npm run icons` on macOS with librsvg and iconutil to rebuild PNG, ICO and ICNS resources. Normal builds use the checked-in assets.
 

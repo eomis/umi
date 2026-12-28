@@ -411,7 +411,8 @@ impl Claim {
         let raw = crate::pi::run(
             self.context["input"].as_str().unwrap_or_default(),
             true,
-            |_| infer(self.target.provider.clone(), &request),
+            None,
+            |_, _| infer(self.target.provider.clone(), &request),
             |_| Err("不可跨事项查阅".into()),
         )?;
         let v: Value = serde_json::from_str(&raw).map_err(|_| "格式错误")?;
@@ -422,7 +423,7 @@ impl Claim {
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("事项整理");
-        let body = v["reply"].as_str().unwrap_or_default();
+        let (body, _) = crate::team::deliverable(&v);
         Ok(Artifact {
             title: validate(title, 180).map_err(|e| e.to_string())?.into(),
             body: validate(body, 64000).map_err(|e| e.to_string())?.into(),

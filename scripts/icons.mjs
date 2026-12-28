@@ -4,6 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { pose, paths } from '../src/ui/soft.ts'
+
 const output = 'src-tauri/icons'
 const sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024]
 const source = (size) => (size === 16 ? 'umi-micro' : size <= 32 ? 'umi-compact' : 'umi')
@@ -34,16 +36,27 @@ const iconset = join(dir, 'umi.iconset')
 const filename = (size) => `icon_${size}x${size}.png`
 try {
   // Larger eye apertures preserve the two dots in browser tabs and OS menus.
-  const tile = readFileSync('public/umi.svg', 'utf8')
-  const compact = readFileSync('public/umi-mark-compact.svg', 'utf8')
-  const face = compact.match(/<path [^>]+\/>/)?.[0]
-  if (!face || !tile.includes('<rect ')) throw new Error('Missing umi artwork')
-  const small = tile.replace(/<path [^>]+\/>/, face)
-  writeFileSync('public/umi-compact.svg', small)
-  writeFileSync(
-    'public/umi-micro.svg',
-    small.replace('translate(12 12) scale(.8)', 'translate(9 9) scale(.85)'),
+  const start =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="umi"><title>umi</title>'
+  const resting = pose('idle', 0, undefined, true)
+  const art = (small = false, scale = 1.2, origin = 0) =>
+    `<path fill-rule="evenodd" fill="#19191a" transform="translate(${origin} ${origin}) scale(${scale})" d="${paths(resting, small).join('')}"/>`
+  const save = (file, content, header = start) =>
+    writeFileSync('public/' + file + '.svg', header + content + '</svg>\n')
+  save('umi-mark', art())
+  save('umi-nav', art(true))
+  save('umi-mark-compact', art(true))
+  const word =
+    '<g fill="none" stroke="#19191a" stroke-width="19" stroke-linecap="round"><path d="M151 43V72C151 103 199 101 199 69V43M199 44V92M234 92V43M234 65C234 34 272 34 272 61V92M272 65C272 34 310 34 310 61V92M345 44V92"/></g><circle cx="345" cy="16" r="10.6" fill="#19191a"/>'
+  save(
+    'umi-logo',
+    art() + word,
+    start.replace('width="120"', 'width="363"').replace('0 0 120 120', '0 0 363 120'),
   )
+  const tile = '<rect width="120" height="120" rx="27" fill="#faf9f5"/>'
+  save('umi', tile + art(false, 1.04, 8))
+  save('umi-compact', tile + art(true, 1.08, 6))
+  save('umi-micro', tile + art(true, 1.12, 4))
   mkdirSync(iconset)
   for (const size of sizes)
     run('rsvg-convert', [

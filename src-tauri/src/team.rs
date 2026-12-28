@@ -98,6 +98,19 @@ fn text_work(request: &str) -> bool {
     ])
 }
 
+// Old providers put the entire deliverable in reply. Do not echo that
+// body back into the chat when there is no separate summary.
+pub(crate) fn deliverable(data: &Value) -> (&str, Option<&str>) {
+    let reply = data["reply"].as_str().unwrap_or_default().trim();
+    match data["report"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(body) => (body, (!reply.is_empty()).then_some(reply)),
+        None => (reply, None),
+    }
+}
 pub fn route(
     context: &Value,
     main: Provider,
@@ -200,10 +213,7 @@ pub fn route(
     if data["action"] != "none" {
         return Err("协作 Agent 只能提供文本资料。".into());
     }
-    let body = data["reply"]
-        .as_str()
-        .ok_or("Agent 未返回正文。")?
-        .to_owned();
+    let (body, summary) = deliverable(&data);
     let title = data["title"]
         .as_str()
         .filter(|t| !t.trim().is_empty())
@@ -213,7 +223,8 @@ pub fn route(
         answer,
         Some(Draft {
             title,
-            body,
+            summary: summary.map(str::to_owned),
+            body: body.to_owned(),
             source,
         }),
     ))

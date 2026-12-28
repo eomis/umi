@@ -89,8 +89,24 @@ impl Store {
     pub(crate) fn checkpoint(&self, lease: Lease, stage: &str) -> Result<()> {
         changed(self.lock()?.execute("UPDATE runs SET stage=?,updated=unixepoch() WHERE id=? AND attempt=? AND state='running' AND (SELECT version FROM memory_clock WHERE id=1)=?",params![stage,lease.id,lease.attempt,lease.memory_version])?)
     }
-    pub(crate) fn fail_run(&self, lease: Lease) -> Result<()> {
-        self.lock()?.execute("UPDATE runs SET state='failed',updated=unixepoch() WHERE id=? AND attempt=? AND state='running'",params![lease.id,lease.attempt])?;
+    pub(crate) fn fail_run(&self, lease: Lease, reason: &str) -> Result<()> {
+        // Never persist raw provider output, paths or user text as diagnostics.
+        let hint = if reason == Error::Schedule.to_string()
+            || reason == Error::Conflict.to_string()
+            || reason == Error::Duplicate.to_string()
+        {
+            reason
+        } else if reason == Error::Invalid.to_string()
+            || reason.contains("有效结论")
+            || reason.contains("未按约定")
+        {
+            "返回的内容无法保存，请修改消息或重试。"
+        } else if reason.contains("超时") {
+            "请求超时，请检查连接后手动重试。"
+        } else {
+            "本次没有得到可用结果，请检查连接或重试。"
+        };
+        self.lock()?.execute("UPDATE runs SET state='failed',stage=?,updated=unixepoch() WHERE id=? AND attempt=? AND state='running'",params![hint,lease.id,lease.attempt])?;
         Ok(())
     }
 }

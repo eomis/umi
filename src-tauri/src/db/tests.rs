@@ -6,6 +6,7 @@ fn create(source: Option<i64>) -> Action {
         space: None,
         description: None,
         parent: None,
+        status: None,
     }
 }
 fn post(id: i64, revision: i64) -> Action {
@@ -21,6 +22,25 @@ fn note(db: &Store) -> i64 {
         body: "下周复盘".into(),
     })
     .unwrap()
+}
+#[test]
+fn column_creation_persists_only_known_statuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("board.sqlite");
+    let db = Store::open(&path).unwrap();
+    let in_column = |column: &str| {
+        let mut action = create(None);
+        if let Action::Create { status, .. } = &mut action {
+            *status = Some(column.into());
+        }
+        db.apply(action)
+    };
+    assert!(in_column("other").is_err());
+    in_column("active").unwrap();
+    drop(db);
+    let data = Store::open(&path).unwrap().read().unwrap();
+    assert_eq!(data.tasks.len(), 1);
+    assert_eq!(data.tasks[0].status, "active");
 }
 #[test]
 fn reopening_preserves_task_comment_and_origin() {

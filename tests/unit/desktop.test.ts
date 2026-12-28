@@ -50,7 +50,7 @@ it('routes a click using current data, including a completed check-in and stale 
   expect(reminderTarget(data, 31, due + 60)).toEqual({ kind: 'inbox' })
 })
 
-it('the bell and desktop plan pause only linked follow-ups and preserve overdue dates', () => {
+it('the overview and desktop plan pause only linked follow-ups and preserve overdue dates', () => {
   const data = empty()
   const task = {
     ...story().tasks[0]!,

@@ -262,6 +262,109 @@ pub(super) fn update(tx: &Connection, t: &Task, p: &Decision, raw: &str) -> Resu
     changed(tx.execute("UPDATE tasks SET description=?,status=?,properties=?,checklist=?,revision=revision+1,updated=unixepoch() WHERE id=? AND revision=? AND archived=0",params![description,status,encode(Some(props))?,encode(Some(steps))?,t.id,t.revision])?)?;
     Ok(true)
 }
+// For an implicit calendar entry require both a task instruction and one
+// unambiguous day + clock in the user's own words. Never parse quoted material.
+pub(super) fn task_time(
+    tx: &Connection,
+    raw: &str,
+    clock: &Value,
+) -> Result<Option<(String, String)>> {
+    use std::sync::LazyLock;
+    static WHEN: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+        r"(?x)(今天|明天|后天|today|tomorrow|\d{4}-\d{2}-\d{2})\s*(?:at\s+)?(早上|上午|中午|下午|晚上|晚)?\s*([0-9]{1,2})(?:[:：]([0-9]{2})|点(?:([0-9]{1,2})分|半|整)?|\s*(am|pm)\b)"
+    ).unwrap()
+    });
+    if !matches_any(
+        raw,
+        &[
+            "新建",
+            "建个",
+            "建一",
+            "建任务",
+            "建事项",
+            "建待办",
+            "添加",
+            "新增",
+            "创建",
+            "create ",
+            "add ",
+        ],
+    ) || !matches_any(raw, &["任务", "事项", "待办", "task", "to-do", "todo"])
+    {
+        return Ok(None);
+    }
+    let mut hits = WHEN.captures_iter(raw);
+    let Some(c) = hits.next() else {
+        return Ok(None);
+    };
+    let tail = &raw[c.get(0).unwrap().end()..];
+    if hits.next().is_some()
+        || matches_any(
+            raw,
+            &[
+                "不要排",
+                "不用排",
+                "无需排",
+                "无需提醒",
+                "不设提醒",
+                "仅记录",
+                "只记录",
+                "without scheduling",
+                "no reminder",
+            ],
+        )
+        || tail.starts_with(|v: char| v.is_ascii_digit())
+        || matches_any(
+            &tail.chars().take(3).collect::<String>(),
+            &[
+                "左右", "之前", "以后", "之后", "或是", "点", "至", "一刻", "三刻",
+            ],
+        )
+        || tail.trim_start().starts_with("pm")
+        || tail.trim_start().starts_with("am")
+    {
+        return Ok(None);
+    }
+    let delta = match &c[1] {
+        "今天" | "today" => Some(0),
+        "明天" | "tomorrow" => Some(1),
+        "后天" => Some(2),
+        _ => None,
+    };
+    let day = if let Some(n) = delta {
+        tx.query_row(
+            "SELECT date(?,? || ' days')",
+            params![clock.as_str(), n],
+            |r| r.get(0),
+        )?
+    } else {
+        c[1].to_string()
+    };
+    let period = c.get(2).or_else(|| c.get(6)).map_or("", |m| m.as_str());
+    let mut hour: u8 = c[3].parse().map_err(|_| Error::Schedule)?;
+    if !period.is_empty() && !(1..=12).contains(&hour)
+        || (hour == 12 && matches!(period, "早上" | "上午" | "晚上" | "晚"))
+    {
+        return Ok(None);
+    }
+    match period {
+        "下午" | "晚上" | "晚" | "pm" => hour = hour % 12 + 12,
+        "中午" if (1..=2).contains(&hour) => hour += 12,
+        "中午" if hour < 11 => return Ok(None),
+        "早上" | "上午" | "am" => hour %= 12,
+        "" if c[0].contains('点') && hour <= 12 => return Ok(None),
+        _ => (),
+    }
+    let minute = c
+        .get(4)
+        .or_else(|| c.get(5))
+        .map_or(if c[0].ends_with('半') { 30 } else { 0 }, |m| {
+            m.as_str().parse::<u8>().unwrap()
+        });
+    Ok(Some((day, format!("{hour:02}:{minute:02}"))))
+}
+
 pub(super) fn schedule(
     tx: &Connection,
     p: &Decision,
@@ -281,7 +384,7 @@ pub(super) fn schedule(
     } else {
         validate(&p.title, 180)?.to_string()
     };
-    if p.day.len()!=10||p.time.len()!=5||p.time.as_str()>="24:00"||!tx.query_row("SELECT coalesce(date(julianday(?1))=?1 AND strftime('%H:%M',?2)=?2 AND ?1||' '||?2>strftime('%Y-%m-%d %H:%M','now','localtime'),0)",params![p.day,p.time],|r|r.get::<_,bool>(0))?{return Err(Error::Invalid)}
+    if p.day.len()!=10||p.time.len()!=5||p.time.as_str()>="24:00"||!tx.query_row("SELECT coalesce(date(julianday(?1))=?1 AND strftime('%H:%M',?2)=?2 AND ?1||' '||?2>strftime('%Y-%m-%d %H:%M','now','localtime'),0)",params![p.day,p.time],|r|r.get::<_,bool>(0))?{return Err(Error::Schedule)}
     let exists=tx.query_row("SELECT EXISTS(SELECT 1 FROM dates WHERE task IS ? AND title=? AND day=? AND time=? AND kind=?)",params![task,title,p.day,p.time,kind],|r|r.get::<_,bool>(0))?;
     let line = format!("{} {} · {} · {}", p.day, p.time, kind, title);
     if exists {

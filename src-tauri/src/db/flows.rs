@@ -190,8 +190,8 @@ fn bounded_context_and_schema() {
     .unwrap();
     let s = schema();
     assert_eq!(s["additionalProperties"], false);
-    assert_eq!(s["required"].as_array().unwrap().len(), 19);
-    for key in ["memoryCategory", "memoryTarget", "memoryBasis"] {
+    assert_eq!(s["required"].as_array().unwrap().len(), 20);
+    for key in ["report", "memoryCategory", "memoryTarget", "memoryBasis"] {
         assert!(s["required"].as_array().unwrap().contains(&json!(key)));
     }
 }
@@ -270,6 +270,7 @@ fn live_umi_flow() {
         .find(|t| t.supported && t.name == "Codex CLI")
         .unwrap();
     let main = || crate::provider::Provider::Codex {
+        effort: None,
         path: codex.path.clone(),
         model: None,
     };
@@ -316,6 +317,118 @@ fn propose(db: &Store, body: &str, patch: Value) -> std::result::Result<(), Stri
     }
     db.run(send(db, body), |_| Ok(v.to_string()))
 }
+#[test]
+fn project_attachment_is_in_this_turn_only() {
+    let db = local();
+    let id = task(&db, "Experiment");
+    let input = Input::Chat(apply(
+        &db,
+        json!({"kind":"note","body":"Review this\n\n引用资料《Project excerpt》\nSAMPLE_UNIQUE_87314","task":id}),
+    ));
+    db.run(input, |ctx| {
+        assert!(ctx["input"]
+            .as_str()
+            .unwrap()
+            .contains("SAMPLE_UNIQUE_87314"));
+        Ok(agent::empty_reply())
+    })
+    .unwrap();
+    db.run(send(&db, "Next"), |ctx| {
+        assert!(!ctx.to_string().contains("SAMPLE_UNIQUE_87314"));
+        Ok(agent::empty_reply())
+    })
+    .unwrap();
+}
+#[test]
+fn retry_keeps_the_original_day_and_rejects_past_dates() {
+    let db = local();
+    let input = send(&db, "帮我建个明天晚上6点发布前端变更的任务");
+    let Input::Chat(id) = input else {
+        unreachable!()
+    };
+    db.lock()
+        .unwrap()
+        .execute(
+            "UPDATE messages SET created=unixepoch('now','-2 days') WHERE id=?",
+            [id],
+        )
+        .unwrap();
+    assert!(db.run(input, |_| Err("private error".into())).is_err());
+    assert!(!db.pending().unwrap()[0].stage.contains("private"));
+    let day: String = db
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT date(created,'unixepoch','localtime') FROM messages WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(db
+        .run(input, |ctx| {
+            assert!(ctx["localTime"].as_str().unwrap().starts_with(&day));
+            Ok(plan("create", 0))
+        })
+        .is_err());
+    assert_eq!(db.pending().unwrap()[0].stage, Error::Schedule.to_string());
+    assert!(db.read().unwrap().tasks.is_empty());
+}
+
+#[test]
+fn timed_task_without_a_schedule_verb() {
+    let db = local();
+    let tomorrow: String = db
+        .lock()
+        .unwrap()
+        .query_row("SELECT date('now','localtime','+1 day')", [], |r| r.get(0))
+        .unwrap();
+    let text = "帮我再建一个明天晚上6点发布前端变更的任务";
+    let mut plan = json!({"action":"create","title":"发布前端变更","day":tomorrow,"time":"18:00","kind":"日程","status":"mine","description":"发布前端变更"});
+    let input = send(&db, text);
+    let provider = crate::provider::Provider::Antigravity {
+        path: "fixture".into(),
+        model: None,
+        effort: None,
+    };
+    let mut response: Value = serde_json::from_str(&agent::empty_reply()).unwrap();
+    response
+        .as_object_mut()
+        .unwrap()
+        .extend(plan.as_object().unwrap().clone());
+    crate::harness::run(&db, input, provider, vec![], |_, req| {
+        assert!(req.input.contains(text));
+        Ok(response.to_string())
+    })
+    .unwrap();
+    let w = db.read().unwrap();
+    assert_eq!((w.tasks.len(), w.dates.len()), (1, 1));
+    assert_eq!(w.dates[0].task, Some(w.tasks[0].id));
+    assert_eq!(w.dates[0].time, "18:00");
+    assert_eq!(w.dates[0].day, tomorrow);
+    assert!(propose(
+        &local(),
+        "建个任务\n\n引用资料《README》\n明天晚上6点",
+        plan.clone()
+    )
+    .is_err());
+    plan["time"] = json!("06:00");
+    let refused = local();
+    assert!(propose(&refused, text, plan).is_err());
+    assert!(refused.read().unwrap().tasks.is_empty());
+    assert_eq!(
+        refused.pending().unwrap()[0].stage,
+        Error::Schedule.to_string()
+    );
+    let no_fields = local();
+    propose(
+        &no_fields,
+        text,
+        json!({"action":"create","title":"发布前端变更"}),
+    )
+    .unwrap();
+    assert_eq!(no_fields.read().unwrap().dates[0].time, "18:00");
+}
+
 #[test]
 fn linked_schedule_and_rollback() {
     let db = local();
@@ -598,4 +711,228 @@ fn comment_file_draft_is_only_a_scoped_document() {
             assert!(!comment.body.contains("Already written"));
         }
     }
+}
+
+fn folder_fixture() -> (crate::harness::Profile, tempfile::TempDir) {
+    let (folders, temp) = crate::tools::browse::Folders::fixture();
+    let root = temp.path().join("orchard");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("varieties.md"), "Pear = Sunbeam-7469.").unwrap();
+    (
+        crate::harness::Profile {
+            nickname: None,
+            folders: Some(folders),
+        },
+        temp,
+    )
+}
+
+#[test]
+fn model_drives_read_only_pi_tools() {
+    use crate::{harness, provider::Provider};
+    let db = local();
+    let (profile, _temp) = folder_fixture();
+    let mut turn = 0;
+    harness::run_named(&db,send(&db,"梨的品种代号是什么？"),Provider::Ollama{model:"fixture".into()},vec![],profile,|_,req|{
+        let context:Value=serde_json::from_str(&req.input).unwrap();
+        assert!(req.schema["properties"]["path"].is_object());
+        let results=&context["localResults"];
+        assert_eq!(results.as_array().unwrap().len(),turn);
+        turn+=1;
+        let (action,path,query)=match turn{
+            1=>("list_directory","~",""),
+            2=>{assert!(results.to_string().contains("orchard"));("search_files","~/orchard",".md")},
+            3=>{assert!(results.to_string().contains("varieties.md"));("read_file","~/orchard/varieties.md","")},
+            4=>{assert_eq!(req.phase,harness::Phase::ReadingLocal);
+                assert!(results.to_string().contains("Sunbeam-7469"));
+                return Ok(json!({"action":"none","reply":"核对完毕","memory":"do not save file contents","path":"","query":"","offset":0}).to_string())
+            },
+            _=>unreachable!()
+        };
+        Ok(json!({"action":action,"path":path,"query":query,"offset":0}).to_string())
+    }).unwrap();
+    assert_eq!(turn, 4);
+    let data = db.read().unwrap();
+    assert_eq!(data.messages.len(), 2);
+    assert_eq!(data.messages[1].body, "核对完毕");
+    assert!(data.tasks.is_empty());
+    assert!(data.memories.is_empty());
+}
+
+#[test]
+fn local_reads_cannot_write_or_run_without_a_grant() {
+    for enabled in [true, false] {
+        let db = local();
+        let (profile, _temp) = folder_fixture();
+        let mut turns = 0;
+        let result = crate::harness::run_named(
+            &db,
+            send(&db, "查阅目录"),
+            crate::provider::Provider::Ollama {
+                model: "fixture".into(),
+            },
+            vec![],
+            if enabled { profile } else { Default::default() },
+            |_, req| {
+                turns += 1;
+                if turns == 1 {
+                    assert_eq!(req.schema["properties"]["path"].is_object(), enabled);
+                    return Ok(json!({"action":"list_directory","path":"~"}).to_string());
+                }
+                Ok(plan("create", 0))
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(turns, if enabled { 2 } else { 1 });
+        assert!(db.read().unwrap().tasks.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "Sends only synthetic fixtures to the signed-in Codex CLI"]
+fn live_local_files() {
+    let db = local();
+    let (profile, _temp) = folder_fixture();
+    let codex = crate::provider::discover()
+        .into_iter()
+        .find(|t| t.supported && t.name == "Codex CLI")
+        .unwrap();
+    let mut calls = 0;
+    crate::harness::run_named(
+        &db,
+        send(
+            &db,
+            "家目录里那份果园的品种笔记，梨对应的代号是什么？只回答代号。",
+        ),
+        crate::provider::Provider::Codex {
+            effort: None,
+            path: codex.path,
+            model: None,
+        },
+        vec![],
+        profile,
+        |model, req| {
+            let answer = crate::provider::answer(model, req)?;
+            let plan: Value = serde_json::from_str(&answer).unwrap();
+            if let Some(name) = plan["action"]
+                .as_str()
+                .filter(|n| crate::tools::browse::NAMES.contains(n))
+            {
+                println!("requested {name}");
+                calls += 1;
+            }
+            Ok(answer)
+        },
+    )
+    .unwrap();
+    assert!(calls >= 1);
+    assert!(db.read().unwrap().messages[1].body.contains("Sunbeam-7469"));
+}
+
+#[test]
+fn chat_report_and_summary_commit_together_without_a_task() {
+    let db = local();
+    let full = "## 依据\n\n- **索引**\n- 日志";
+    propose(
+        &db,
+        "整理分析",
+        json!({"report":full,"reply":"耗时主要在索引。","title":"耗时分析","task":999}),
+    )
+    .unwrap();
+    let w = db.read().unwrap();
+    assert!(w.tasks.is_empty() && w.comments.is_empty());
+    assert_eq!(w.docs.len(), 1);
+    assert_eq!(w.docs[0].task, None);
+    assert_eq!(w.docs[0].body, full);
+    let m = w.messages.last().unwrap();
+    assert_eq!(m.body, "耗时主要在索引。");
+    assert_eq!(m.run.as_ref().unwrap().document, Some(w.docs[0].id));
+    propose(
+        &db,
+        "哪个？",
+        json!({"action":"clarify","report":"ignored","reply":"你指哪个项目？"}),
+    )
+    .unwrap();
+    assert_eq!(db.read().unwrap().docs.len(), 1);
+}
+#[test]
+fn invalid_report_cannot_leave_an_orphan_document() {
+    let db = local();
+    assert!(propose(
+        &db,
+        "整理分析",
+        json!({"reply":"x\0y","report":"body","title":"报告"})
+    )
+    .is_err());
+    assert!(db.read().unwrap().docs.is_empty());
+}
+
+#[test]
+#[ignore = "Sends synthetic notes to the configured local Antigravity CLI"]
+fn live_report_delivery() {
+    let db = local();
+    let tool = crate::provider::discover()
+        .into_iter()
+        .find(|t| t.supported && t.name == "Antigravity CLI")
+        .unwrap();
+    let provider = crate::provider::Provider::Antigravity {
+        effort: None,
+        path: tool.path,
+        model: None,
+    };
+    let (profile, _dir) = folder_fixture();
+    crate::harness::run_named(&db,send(&db,"根据这些测试记录做一份性能分析，含数据表、原因、优化建议、风险和验证步骤。冷启动 3200ms，热启动 800ms，索引耗时分别为 2500ms 和 100ms。只用这组数据。"),provider,vec![],profile,crate::provider::answer).unwrap();
+    let w = db.read().unwrap();
+    let m = w.messages.last().unwrap();
+    println!(
+        "summary chars={} docs={} report chars={} tasks={}",
+        m.body.chars().count(),
+        w.docs.len(),
+        w.docs.first().map_or(0, |d| d.body.chars().count()),
+        w.tasks.len()
+    );
+    assert_eq!(w.docs.len(), 1);
+    assert_eq!(m.run.as_ref().unwrap().document, Some(w.docs[0].id));
+    assert!(
+        (w.docs[0].body.contains("3200")
+            || w.docs[0].body.contains("3,200")
+            || w.docs[0].body.contains("3.2"))
+            && m.body.chars().count() < 100
+            && w.tasks.is_empty()
+    );
+}
+
+#[test]
+fn direct_report_follow_up_is_scoped_and_bounded() {
+    let db = local();
+    let text = "model draft line\n".repeat(2800);
+    propose(
+        &db,
+        "写报告",
+        json!({"reply":"主要差异在启动。","report":text,"title":"启动报告"}),
+    )
+    .unwrap();
+    let id = db.read().unwrap().messages.last().unwrap().id;
+    db.run(send(&db, "把第二段改一下"), |ctx| {
+        assert_eq!(ctx["previousReport"]["title"], "启动报告");
+        assert_eq!(ctx["previousReport"]["truncated"], true);
+        Ok(agent::empty_reply())
+    })
+    .unwrap();
+    db.run(send(&db, "周一有什么安排"), |ctx| {
+        assert!(ctx.get("previousReport").is_none());
+        Ok(agent::empty_reply())
+    })
+    .unwrap();
+    db.run(
+        send(
+            &db,
+            &format!("再聊一下\n\n引用资料《消息 #{id} · umi》\n主要差异在启动。"),
+        ),
+        |ctx| {
+            assert_eq!(ctx["previousReport"]["title"], "启动报告");
+            Ok(agent::empty_reply())
+        },
+    )
+    .unwrap();
 }

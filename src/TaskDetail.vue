@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MarkdownText from './ui/MarkdownText.vue'
+import DateField from './ui/DateField.vue'
 import { tr, label, systemComment } from './i18n'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import {
@@ -49,9 +51,8 @@ import {
   type Comment,
 } from './domain'
 import { workspace } from './workspace'
-import { availableSources, mentionedWorkers, matches } from './providers'
+import { availableSources, mentionedWorkers, sameConnection } from './providers'
 import { saved, profile, example, workers, sources } from './prefs'
-import UserAvatar from './ui/UserAvatar.vue'
 import UmiMark from './ui/UmiMark.vue'
 import StatusMark from './ui/StatusMark.vue'
 import SpaceLabel from './ui/SpaceLabel.vue'
@@ -230,7 +231,7 @@ function reply(text: string) {
 const readyProviders = computed(() => availableSources(sources.value, tools.value))
 const enabledAgents = computed(() =>
   workers.value.filter(
-    (w) => w.enabled && readyProviders.value.some((p) => matches(p, w.provider)),
+    (w) => w.enabled && readyProviders.value.some((p) => sameConnection(p, w.provider)),
   ),
 )
 const targets = computed(() => mentionedWorkers(draft.value, workers.value, readyProviders.value))
@@ -414,13 +415,11 @@ async function submit() {
             :data-post="c.id"
             :style="target === c.id ? { background: 'var(--tint)' } : undefined"
             class="post comment"
+            :class="{ personal: c.role === 'user' }"
           >
             <div class="by line">
               <UmiMark v-if="c.role === 'assistant'" :size="32" />
-              <template v-else>
-                <UserAvatar />
-                <b>{{ profile === '我' ? tr('me') : profile }}</b>
-              </template>
+              <b v-else>{{ profile === '我' ? tr('me') : profile }}</b>
               <time>{{ formatTime(c.created) }}</time><span class="grow" />
               <button
                 v-if="!task.archived"
@@ -444,7 +443,8 @@ async function submit() {
               </button>
             </div>
             <div class="postbody">
-              <p>{{ systemComment(c) }}</p>
+              <MarkdownText v-if="c.role === 'assistant'" :text="systemComment(c)" />
+              <p v-else>{{ systemComment(c) }}</p>
               <small class="line" v-if="scheduled.has(c.id)"
                 ><Clock3 :size="13" />{{ scheduled.get(c.id)!.agent || 'umi' }} ·
                 {{ formatTime(scheduled.get(c.id)!.due) }} ·
@@ -494,7 +494,7 @@ async function submit() {
         </div>
         <div class="inputarea" v-if="!task.archived">
           <div class="line commentHead">
-            <UserAvatar /><b>{{ tr('addComment') }}</b>
+            <b>{{ profile === '我' ? tr('me') : profile }}</b>
           </div>
           <form id="commentBox" @submit.prevent="submit">
             <div v-if="quote" class="line quoting">
@@ -528,7 +528,7 @@ async function submit() {
             <div v-if="scheduling" class="job-time">
               <label
                 >{{ tr('runTime')
-                }}<input :aria-label="tr('runTime')" type="datetime-local" v-model="when"
+                }}<DateField :aria-label="tr('runTime')" type="datetime-local" v-model="when"
               /></label>
               <small
                 >{{ targets[0]?.name || 'umi' }} {{ when ? tr('scheduled') : tr('now')
@@ -553,15 +553,9 @@ async function submit() {
                 :aria-label="tr('attachFile')"
                 @click="panel = 'attach'"
               >
-                <Paperclip :size="16" /></button
-              ><button
-                type="button"
-                class="icon"
-                :aria-label="tr('addSubtask')"
-                @click="emit('child')"
-              >
-                <ListTree /></button
-              ><span class="grow" />
+                <Paperclip :size="16" />
+              </button>
+              <span class="grow" />
               <button
                 v-if="source && task.status !== 'done' && enabledAgents.length"
                 type="button"
@@ -594,7 +588,13 @@ async function submit() {
           <section class="fact">
             <div class="line factHead">
               <h4 class="grow">{{ tr('properties') }}</h4>
-              <button class="icon" :aria-label="tr('addDetails')" @click="panel = 'menu'">
+              <button
+                v-if="!task.archived"
+                class="icon"
+                :title="tr('addProperty')"
+                :aria-label="tr('addProperty')"
+                @click="editField()"
+              >
                 <Plus :size="16" />
               </button>
             </div>
@@ -642,7 +642,16 @@ async function submit() {
           </section>
           <section class="fact" v-if="linked.length">
             <div class="line factHead">
-              <h4>{{ tr('linkTask') }}</h4>
+              <h4 class="grow">{{ tr('linkTask') }}</h4>
+              <button
+                v-if="!task.archived"
+                class="icon"
+                :title="tr('addSubtask')"
+                :aria-label="tr('addSubtask')"
+                @click="emit('child')"
+              >
+                <Plus :size="14" />
+              </button>
             </div>
             <button v-for="t in linked" :key="t.id" class="refline" @click="emit('open', t.id)">
               <component
@@ -654,7 +663,16 @@ async function submit() {
           </section>
           <section class="fact" v-if="dates.length">
             <div class="line factHead">
-              <h4>{{ tr('calendar') }}</h4>
+              <h4 class="grow">{{ tr('calendar') }}</h4>
+              <button
+                v-if="!task.archived"
+                class="icon"
+                :title="tr('addEventAlt')"
+                :aria-label="tr('addEventAlt')"
+                @click="emit('edit', 'date', undefined, task.id)"
+              >
+                <Plus :size="14" />
+              </button>
             </div>
             <button v-for="d in dates" :key="d.id" class="refline" @click="emit('edit', 'date', d)">
               <CalendarDays :size="15" /><span class="ell"
@@ -666,6 +684,15 @@ async function submit() {
             <div class="line factHead">
               <h4 class="grow">{{ tr('library') }}</h4>
               <small>{{ docs.length }}</small>
+              <button
+                v-if="!task.archived"
+                class="icon"
+                :title="tr('addFile')"
+                :aria-label="tr('addFile')"
+                @click="emit('edit', 'document', undefined, task.id)"
+              >
+                <Plus :size="14" />
+              </button>
             </div>
             <button
               v-for="d in docs"
@@ -680,7 +707,13 @@ async function submit() {
             <div class="line factHead">
               <h4 class="grow">{{ tr('checklist') }}</h4>
               <small>{{ checklist.filter((x) => x.done).length }} / {{ checklist.length }}</small>
-              <button class="icon" :aria-label="tr('addChecklistItem')" @click="editField('', -1)">
+              <button
+                v-if="!task.archived"
+                class="icon"
+                :title="tr('addChecklistItem')"
+                :aria-label="tr('addChecklistItem')"
+                @click="editField('', -1)"
+              >
                 <Plus :size="14" />
               </button>
             </div>
@@ -702,9 +735,34 @@ async function submit() {
               </button>
             </div>
           </section>
-          <button class="quiet addPart" @click="panel = 'menu'">
-            <Plus :size="14" />{{ tr('addDetails') }}
-          </button>
+          <section
+            class="fact insert-links"
+            v-if="
+              !task.archived &&
+              (!linked.length || !checklist.length || !dates.length || !docs.length)
+            "
+          >
+            <button class="quiet" v-if="!checklist.length" @click="editField('', -1)">
+              <ListChecks :size="15" />{{ tr('addChecklistItem') }}
+            </button>
+            <button class="quiet" v-if="!linked.length" @click="emit('child')">
+              <ListTree :size="15" />{{ tr('addSubtask') }}
+            </button>
+            <button
+              class="quiet"
+              v-if="!dates.length"
+              @click="emit('edit', 'date', undefined, task.id)"
+            >
+              <CalendarDays :size="15" />{{ tr('addEventAlt') }}
+            </button>
+            <button
+              class="quiet"
+              v-if="!docs.length"
+              @click="emit('edit', 'document', undefined, task.id)"
+            >
+              <FileText :size="15" />{{ tr('addFile') }}
+            </button>
+          </section>
         </div>
       </aside>
     </div>
@@ -747,44 +805,6 @@ async function submit() {
         "
       >
         <Wrench />{{ tr('taskTools') }}
-      </button>
-      <button class="row" @click="editField()"><Plus />{{ tr('addProperty') }}</button>
-      <button class="row" @click="editField('', -1)">
-        <ListChecks />{{ tr('addChecklistItem') }}
-      </button>
-      <button
-        v-if="!task.archived"
-        class="row"
-        @click="
-          () => {
-            panel = undefined
-            emit('child')
-          }
-        "
-      >
-        <ListTree />{{ tr('newSubtask') }}
-      </button>
-      <button
-        class="row"
-        @click="
-          () => {
-            panel = undefined
-            emit('edit', 'date', undefined, task.id)
-          }
-        "
-      >
-        <CalendarDays />{{ tr('addEventAlt') }}
-      </button>
-      <button
-        class="row"
-        @click="
-          () => {
-            panel = undefined
-            emit('edit', 'document', undefined, task.id)
-          }
-        "
-      >
-        <FileText />{{ tr('addFile') }}
       </button>
       <button
         v-if="!task.archived"
@@ -960,7 +980,12 @@ async function submit() {
         </p>
         <h4>{{ tr('result') }}</h4></template
       >
-      <p class="paper">{{ systemComment(comment) }}</p>
+      <MarkdownText
+        v-if="comment.role === 'assistant'"
+        class="paper"
+        :text="systemComment(comment)"
+      />
+      <p v-else class="paper">{{ systemComment(comment) }}</p>
       <small v-if="comment.role === 'assistant'">{{
         comment.undone
           ? tr('updateUndone')
@@ -971,3 +996,23 @@ async function submit() {
     </div></Dialog
   >
 </template>
+
+<style scoped>
+.insert-links {
+  display: grid;
+  gap: 3px;
+}
+.insert-links .quiet {
+  justify-content: flex-start;
+  gap: 9px;
+  min-height: 31px;
+  color: var(--secondary);
+  font-size: 13px;
+  padding: 0 5px;
+  border-radius: 8px;
+}
+.insert-links .quiet:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+</style>

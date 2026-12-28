@@ -47,7 +47,7 @@ test('English demo covers all primary screens and narrow settings', async ({ pag
   await expect(page.locator('.requests')).toBeVisible()
   await shot('home')
   await page.locator('.askLine').first().click()
-  await expect(page.locator('#desk')).toBeVisible()
+  await expect(page.locator('#viewer')).toBeVisible()
   await shot('item')
   await page.keyboard.press('Escape')
   for (const [name, key] of [

@@ -19,6 +19,7 @@ cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+regex = "1"
 sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }

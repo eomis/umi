@@ -24,7 +24,12 @@ test('记录 → 事项 → 评论 → 改状态 → 重开 → 原话', async (
 })
 test('仅检测不自动调用，手动选择模型', async ({ page }) => {
   await page.getByRole('button', { name: '设置', exact: true }).click()
+  await expect(page.getByText('暂不支持')).toHaveCount(0)
+  await page.getByRole('button', { name: '连接诊断' }).click()
+  await page.locator('summary').filter({ hasText: '本机工具与路径' }).click()
   await expect(page.getByText('暂不支持')).toBeVisible()
+  await expect(page.getByText('/test/codex', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '连接诊断' }).click()
   await page.getByRole('button', { name: '用于 umi' }).first().click()
   await page.getByLabel('对话输入').fill('下一步做什么')
   await page.getByLabel('对话输入').press('Enter')
@@ -35,7 +40,7 @@ test('仅检测不自动调用，手动选择模型', async ({ page }) => {
 })
 test('关闭浮窗保留草稿，最小桌面宽度无横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 940, height: 630 })
-  await page.getByText('事项', { exact: true }).click()
+  await page.getByRole('button', { name: '事项', exact: true }).click()
   await page.getByText('新建事项').click()
   await page.getByLabel('事项标题').fill('周报')
   await page.getByText('创建事项').click()

@@ -15,7 +15,7 @@
 1. Install the same or a newer version of umi on the destination. Copy only the `.umi` file. Wait for active requests to finish, then choose **Choose file** in the same settings section. The limit is 64 MiB. Raw SQLite databases and upgrade snapshots cannot be imported here.
 2. Check the filename, creation time and counts for messages, tasks, library items, calendar events and saved drafts. Counts come from the selected file. A library item with an image counts once. Task comments are separate from chat messages.
 3. **Restoring replaces the data listed below without merging it.** Cancel to keep the current workspace. To proceed, check the confirmation box and choose **Replace and restore**. umi first saves the current data in a separate `.umi` file. If this fails, the workspace stays unchanged.
-4. Reload umi. Open a task and check its original message, comments, dates, attached images and draft. Review queued work and pending results in the bell panel. Imported requests do not run automatically.
+4. Reload umi. Open a task and check its original message, comments, dates, attached images and draft. Review queued work and pending results by clicking the chat avatar. Imported requests do not run automatically.
 
 | What happens                  | Data                                                                                                                          |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |

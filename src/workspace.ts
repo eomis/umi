@@ -1,5 +1,5 @@
 import { tr, label } from './i18n'
-import { availableSources, matches, mentionedWorkers } from './providers'
+import { availableSources, sameConnection, mentionedWorkers } from './providers'
 import { example, workers, sources } from './prefs'
 import { inject, provide, type InjectionKey } from 'vue'
 import { computed, ref, watch } from 'vue'
@@ -27,7 +27,10 @@ export function useWorkspace() {
   const disconnected = computed(() => {
     const p = source.value
     return (
-      (p?.type === 'claude' || p?.type === 'codex' || p?.type === 'codebuddy') &&
+      (p?.type === 'claude' ||
+        p?.type === 'codex' ||
+        p?.type === 'codebuddy' ||
+        p?.type === 'antigravity') &&
       !tools.value.some((t) => t.path === p.path && t.supported)
     )
   })
@@ -38,7 +41,10 @@ export function useWorkspace() {
     try {
       const p = JSON.parse(localStorage.getItem('umi.provider') || 'null')
       if (
-        ((p?.type === 'claude' || p?.type === 'codex' || p?.type === 'codebuddy') &&
+        ((p?.type === 'claude' ||
+          p?.type === 'codex' ||
+          p?.type === 'codebuddy' ||
+          p?.type === 'antigravity') &&
           typeof p.path === 'string') ||
         (p?.type === 'openai' && typeof p.base === 'string' && typeof p.model === 'string') ||
         (p?.type === 'ollama' && typeof p.model === 'string')
@@ -79,7 +85,9 @@ export function useWorkspace() {
     const list = availableSources(sources.value, tools.value)
     return {
       main: disconnected.value ? null : source.value,
-      workers: workers.value.filter((w) => w.enabled && list.some((p) => matches(p, w.provider))),
+      workers: workers.value.filter(
+        (w) => w.enabled && list.some((p) => sameConnection(p, w.provider)),
+      ),
     }
   })
   let synced = false
@@ -160,7 +168,7 @@ export function useWorkspace() {
     const named = mentionedWorkers(text, workers.value, list)
     if (named.length || text.includes('@')) return named
     return workers.value.filter(
-      (w) => w.enabled && w.automatic && list.some((p) => matches(p, w.provider)),
+      (w) => w.enabled && w.automatic && list.some((p) => sameConnection(p, w.provider)),
     )
   }
   async function ask(id: number, p: Provider) {

@@ -1,7 +1,8 @@
+import type { Effort } from './domain'
 import type { ImportSummary } from './domain'
 import { invoke, Channel, isTauri } from '@tauri-apps/api/core'
 import type { Action, JobCommand, Pending, Provider, Tool, Workspace, Worker } from './domain'
-import { profile } from './prefs'
+import { profile, localFiles } from './prefs'
 import { backups } from './native/backup'
 import type { ToolCommand, ToolResponse } from './tools'
 import type { AgentPhase } from './activity'
@@ -34,6 +35,7 @@ type Routing = { main: Provider | null; workers: Worker[] }
 export type DesktopSignal =
   { kind: 'compose' } | { kind: 'reminder'; id: number; due: number } | { kind: 'failed' }
 export const desktop = {
+  openWeb: (url: string) => invoke<void>('open_web', { url }),
   backups,
   async bind(receive: (event: DesktopSignal) => void) {
     if (!isTauri()) return false
@@ -46,6 +48,7 @@ export const desktop = {
     invoke<void>('desktop_notifications', { enabled, request }),
   schedule: (dates: { id: number; due: number }[], chinese: boolean) =>
     invoke<void>('desktop_schedule', { dates, chinese }),
+  chooseProject: () => invoke<string | null>('choose_project'),
   chooseToolFolder: () => invoke<string | null>('choose_tool_folder'),
   tool: <C extends ToolCommand>(command: C) => invoke<ToolResponse<C>>('tool_command', { command }),
   attachment: (id: number) => invoke<string>('attachment', { id }),
@@ -71,7 +74,13 @@ export const desktop = {
   saveKey: (base: string, key: string) => invoke<void>('save_key', { base, key }),
   deleteKey: (base: string) => invoke<void>('delete_key', { base }),
   probe: (provider: Provider, modelsOnly = false) =>
-    invoke<{ version: string; status: string; models: string[]; limits?: QuotaWindow[] }>('probe', {
+    invoke<{
+      version: string
+      status: string
+      models: string[]
+      efforts?: Record<string, Effort[]>
+      limits?: QuotaWindow[]
+    }>('probe', {
       provider,
       modelsOnly,
     }),
@@ -97,6 +106,7 @@ export const desktop = {
     report: (phase: AgentPhase) => void,
   ) =>
     invoke<void>('respond', {
+      localFiles: localFiles.value,
       id,
       provider,
       workers,

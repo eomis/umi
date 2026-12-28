@@ -76,13 +76,18 @@
 | D63  | 添加模型服务                                       | 非法地址的错误边框在聚焦时仍可见，修正后恢复中性焦点样式             | recovery.spec.ts                                            |
 | D64  | 换语言并重启                                       | 草稿和原文不变，跟进类型与界面一起切换                               | language.spec.ts                                            |
 | D65  | 英文示例与窄窗口设置                               | 主界面显示英文，设置无横向溢出                                       | language.spec.ts                                            |
-| D66  | 桌面开关、提醒改期、拒绝权限、重启及通知跳转       | 保留草稿，按到期时间去重，过期链接回到铃铛                           | desktop.test.ts、desktop-controls.spec.ts、reminders.rs     |
+| D66  | 桌面开关、提醒改期、拒绝权限、重启及通知跳转       | 保留草稿，按到期时间去重，过期链接回到动态                           | desktop.test.ts、desktop-controls.spec.ts、reminders.rs     |
 | D67  | 同文评论、附件草稿和混合日程导入                   | 键盘焦点与归属一致，保留草稿，去重后定位首条新增                     | library.spec.ts, library.test.ts, db/library.rs             |
 | D68  | 启动检查与手动下载                                 | 默认关闭，齿轮直达且不扫描，未签名常显，校验下载且不覆盖             | updates.spec.ts, updates.rs                                 |
 | D69  | 事项工具与单次确认                                 | 拒绝路径越界，验证 MCP 与技能夹具，取消和重启后不重放                | tools/tests.rs、tools.spec.ts、tools.test.ts                |
 | D70  | 手动换机再迁回，核对恢复预览                       | 核对数量、关联、附件和草稿，隔离授权，暂停排队任务                   | db/backup/tests.rs、backup.spec.ts、backup.test.ts          |
 | D71  | 文件损坏、并发冲突、写入出错或中断                 | 拒绝无效输入，回滚工作区并还原原草稿                                 | db/backup/tests.rs、backup.test.ts                          |
 | D72  | 模拟发布与中断恢复                                 | 拒绝不匹配的提交和公证失败，恢复时保留匹配的附件                     | release.test.mjs                                            |
+| D73  | 为不同 Agent 设置模型和思考程度                    | 保存实际模型 ID，保留各自设置                                        | settings-models.spec.ts                                     |
+| D74  | 用键盘或拖动切换事项状态                           | 切换视图时保留筛选，可从设置查看归档                                 | board.spec.ts                                               |
+| D75  | 拖动两侧边线，切换事项、文件和网页                 | 保留对话草稿，限制中间区域最小宽度                                   | viewer.spec.ts                                              |
+| D76  | 从简短回复打开报告并追问                           | 重载后仍可查看，追问可以引用正文                                     | replies.spec.ts、db/flows.rs                                |
+| D77  | 打开本机文件分析结果                               | 只读展示，禁止嵌入 HTML 和加载远程图片                               | replies.spec.ts、harness.rs                                 |
 
 ## 个人助理回归场景
 

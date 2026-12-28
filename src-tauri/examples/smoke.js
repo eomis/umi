@@ -25,15 +25,23 @@
     const click = async (selector) => {
       ;(await wait(selector)).click()
     }
-    const logo = await wait('.intro img.umi-mark')
+    const wordmark = await wait('.intro .wordmark image')
+    const brand = await wait('#nav .wordmark')
+    const logo = new Image()
+    logo.src = wordmark.getAttribute('href')
     await logo.decode()
-    const title = await wait('#top .umi-idle')
+    if (
+      brand.getBoundingClientRect().width < 1 ||
+      document.querySelectorAll('#app .umi-mark').length !== 1
+    )
+      throw Error('Expected a sidebar wordmark and one chat avatar')
+    const title = await wait('#top .umi-soft[data-motion=idle]')
     const bar = document.querySelector('#top').getBoundingClientRect()
     const mark = title.getBoundingClientRect()
     if (
       Math.abs(bar.height - 53) > 1 ||
       Math.abs(mark.left + mark.width / 2 - bar.left - bar.width / 2) > 1 ||
-      !document.querySelector('#top .umi-idle') ||
+      title.querySelectorAll('path[d]').length !== 3 ||
       document.querySelector('#top .date-link, #top .fold') ||
       mark.bottom > bar.bottom
     )

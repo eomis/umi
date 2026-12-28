@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { Tool } from './domain'
 import { ref } from 'vue'
 import { Activity, ChevronRight } from '@lucide/vue'
 import { desktop, type ModelHistory } from './native'
 import { locale, tr } from './i18n'
 
+defineProps<{ tools?: Tool[] }>()
 const history = ref<ModelHistory>({ enabled: false, rows: [] })
 const expanded = ref(false)
 const more = ref(false)
@@ -46,6 +48,13 @@ async function update(enabled: boolean | null = null, clear = false) {
     <Activity :size="15" />{{ tr('callHistory') }}<ChevronRight class="caret" :size="14" />
   </button>
   <section v-if="expanded" class="pref-group history-panel" :aria-busy="busy">
+    <details class="binary-list" v-if="tools?.length">
+      <summary>{{ tr('cliLocations') }}</summary>
+      <div v-for="t in tools" :key="t.name">
+        <b>{{ t.name }}</b><span v-if="!t.supported && t.path"> {{ tr('unsupported') }}</span
+        ><small>{{ t.path || tr('notFound') }}</small>
+      </div>
+    </details>
     <div class="setting line">
       <div class="grow">
         <b>{{ tr('recordCalls') }}</b>
@@ -127,6 +136,19 @@ async function update(enabled: boolean | null = null, clear = false) {
 </template>
 
 <style scoped>
+.binary-list {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.binary-list summary {
+  cursor: pointer;
+}
+.binary-list div {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
 .history-toggle[aria-expanded='true'] .caret {
   transform: rotate(90deg);
 }

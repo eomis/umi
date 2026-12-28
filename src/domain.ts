@@ -197,6 +197,7 @@ export type Action =
   | { kind: 'acknowledge'; id: number; day: string; time: string }
   | {
       kind: 'create'
+      status?: Status
       title: string
       source: number | null
       space?: number
@@ -239,9 +240,16 @@ export type Action =
     }
   | { kind: 'memory'; category?: MemoryCategory; id?: number; body: string; usage?: MemoryUsage }
   | { kind: 'remove'; entity: 'date' | 'memory'; id: number }
+export type Effort =
+  'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent'
 export type Provider =
-  | { type: 'openai'; base: string; model: string }
-  | { type: 'codex' | 'codebuddy' | 'claude'; path: string; model?: string }
+  | { type: 'openai'; base: string; model: string; effort?: Effort }
+  | {
+      type: 'codex' | 'codebuddy' | 'claude' | 'antigravity'
+      path: string
+      model?: string
+      effort?: Effort
+    }
   | { type: 'ollama'; model: string }
 export interface Tool {
   name: string
@@ -302,13 +310,15 @@ export const formatTime = (seconds: number) =>
 export function sourceName(p: Provider | null) {
   return (
     p?.model ||
-    (p?.type === 'claude'
-      ? 'Claude Code'
-      : p?.type === 'codex'
-        ? 'Codex CLI'
-        : p?.type === 'codebuddy'
-          ? 'CodeBuddy CLI'
-          : tr('notesOnly'))
+    (p?.type === 'antigravity'
+      ? 'Antigravity CLI'
+      : p?.type === 'claude'
+        ? 'Claude Code'
+        : p?.type === 'codex'
+          ? 'Codex CLI'
+          : p?.type === 'codebuddy'
+            ? 'CodeBuddy CLI'
+            : tr('notesOnly'))
   )
 }
 

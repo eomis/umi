@@ -19,6 +19,8 @@ Follow the [setup instructions](README.md#run-from-source). Start with a user ac
 
 ## Desktop UI
 
+Start with the [component guide](docs/ui.md) for reusable controls, Tailwind utilities, keyboard focus and interaction references.
+
 Use [tokens](src/ui/tokens.css), [desktop form styles](src/ui/desktop.css), Button, Dialog, StatusMark and UmiMark. Add default, disabled, keyboard and long-label states to the [gallery](src/ui/Gallery.vue). Check 1280 × 820 and 940 × 630. Give every icon an accessible name. Describe state in text. Restore focus on close and dismiss only the current layer on Escape. Respect composition input. Enter sends a chat message, Shift+Enter inserts a newline and Cmd/Ctrl+Enter posts a task comment.
 
 ## Local checks

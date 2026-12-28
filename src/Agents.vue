@@ -5,14 +5,15 @@ import { computed, ref } from 'vue'
 import { Pencil, Plus, Boxes } from '@lucide/vue'
 import Dialog from './ui/Dialog.vue'
 import ToolsSettings from './ToolsSettings.vue'
-import { sourceName, type Worker } from './domain'
+import ModelFields from './ModelFields.vue'
+import { type Provider, type Effort, type Worker } from './domain'
 import { workers, sources, example } from './prefs'
-import { availableSources, matches, providerLabel } from './providers'
+import { availableSources, sameConnection, providerLabel, providerSummary } from './providers'
 import { workspace } from './workspace'
 defineEmits<{ connect: [] }>()
 const { tools, source } = workspace()
 const choices = computed(() => availableSources(sources.value, tools.value))
-const available = (w: Worker) => choices.value.some((p) => matches(p, w.provider))
+const available = (w: Worker) => choices.value.some((p) => sameConnection(p, w.provider))
 const editor = ref(false),
   index = ref(-1),
   name = ref(''),
@@ -30,6 +31,13 @@ const invalid = computed(() => {
     return tr('nameAlreadyInUse')
   return ''
 })
+const model = ref('')
+const effort = ref<Effort>()
+const selected = computed(() => choices.value[provider.value])
+function loadModel(p?: Provider) {
+  model.value = p?.model ?? ''
+  effort.value = p && p.type !== 'ollama' ? p.effort : undefined
+}
 function edit(i: number) {
   const w = workers.value[i]
   name.value = w?.name ?? ''
@@ -37,8 +45,9 @@ function edit(i: number) {
   enabled.value = w?.enabled ?? true
   automatic.value = w?.automatic ?? false
   resume.value = w?.resume ?? false
-  provider.value = choices.value.findIndex((p) => matches(p, w?.provider ?? source.value))
+  provider.value = choices.value.findIndex((p) => sameConnection(p, w?.provider ?? source.value))
   if (!w && provider.value === -1 && choices.value.length) provider.value = 0
+  loadModel(w?.provider ?? selected.value)
   index.value = i
   confirming.value = false
   editor.value = true
@@ -49,7 +58,12 @@ function submit() {
   const agent = {
     name: name.value.trim(),
     prompt: prompt.value.trim(),
-    provider: p,
+    provider:
+      'path' in p
+        ? { ...p, model: model.value.trim() || undefined, effort: effort.value }
+        : p.type === 'openai'
+          ? { ...p, effort: effort.value }
+          : p,
     enabled: enabled.value,
     automatic: automatic.value,
     resume: resume.value,
@@ -77,7 +91,7 @@ function remove() {
   <div class="pref-feature line">
     <UmiMark />
     <div class="grow">
-      <b>{{ tr('personalAssistant') }}</b><small>{{ sourceName(source) }}</small>
+      <b>{{ tr('personalAssistant') }}</b><small>{{ providerSummary(source) }}</small>
     </div>
     <button v-if="!example" class="btn" @click="$emit('connect')">
       {{ tr('manageConnections') }}
@@ -89,8 +103,8 @@ function remove() {
     <div v-for="(w, i) in workers" :key="w.name" class="line setting">
       <span class="pref-icon">{{ Array.from(w.name)[0] }}</span>
       <div class="grow">
-        <b>{{ w.name }}</b><span class="agent-model">{{ sourceName(w.provider) }}</span>
-        <small>{{ w.prompt }}</small>
+        <b>{{ w.name }}</b><small>{{ providerSummary(w.provider) }}</small>
+        <small class="ell">{{ w.prompt }}</small>
         <small v-if="!available(w)" class="danger">{{
           tr('connectionUnavailableChooseAnother')
         }}</small>
@@ -156,27 +170,40 @@ function remove() {
         </label>
         <label
           >{{ tr('connection')
-          }}<select :aria-label="tr('connection')" v-model="provider">
+          }}<select
+            :aria-label="tr('connection')"
+            v-model="provider"
+            @change="loadModel(choices[Number(($event.target as HTMLSelectElement).value)])"
+          >
             <option :value="-1" disabled>{{ tr('chooseAConnection') }}</option>
             <option v-for="(p, i) in choices" :key="i" :value="i">{{ providerLabel(p) }}</option>
           </select></label
         >
+        <ModelFields
+          v-if="selected"
+          :key="provider"
+          :provider="selected"
+          v-model:model="model"
+          v-model:effort="effort"
+        />
         <small v-if="!choices.length">{{ tr('addAServiceOrDetectACompatible') }}</small>
-        <label class="check"
-          ><input type="checkbox" v-model="enabled" />{{ tr('enableAgent') }}</label
-        >
-        <label class="check"
-          ><input type="checkbox" v-model="automatic" />{{
-            tr('letUmiDelegateWritingTasksAutomatically')
-          }}</label
-        >
-        <small>{{ tr('delegationSharesYourRequestTheTaskSummary') }}</small>
-        <label class="check"
-          ><input type="checkbox" v-model="resume" />{{
-            tr('shareTheLastAgentOutputForThis')
-          }}</label
-        >
-        <small>{{ tr('upTo8000CharactersPossiblyFrom') }}</small>
+        <div class="permissions">
+          <label class="check"
+            ><input type="checkbox" v-model="enabled" />{{ tr('enableAgent') }}</label
+          >
+          <label class="check"
+            ><input type="checkbox" v-model="automatic" />{{
+              tr('letUmiDelegateWritingTasksAutomatically')
+            }}</label
+          >
+          <small>{{ tr('delegationSharesYourRequestTheTaskSummary') }}</small>
+          <label class="check"
+            ><input type="checkbox" v-model="resume" />{{
+              tr('shareTheLastAgentOutputForThis')
+            }}</label
+          >
+          <small v-if="resume">{{ tr('upTo8000CharactersPossiblyFrom') }}</small>
+        </div>
       </div>
       <footer class="dfoot">
         <button class="ghost danger" type="button" v-if="index >= 0" @click="remove">
@@ -192,3 +219,15 @@ function remove() {
     </form></Dialog
   >
 </template>
+<style scoped>
+.permissions {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+.permissions small {
+  line-height: 1.55;
+  margin: -6px 0 0 24px;
+}
+</style>

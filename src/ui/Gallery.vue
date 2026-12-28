@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DateField from './DateField.vue'
+import { dayKey } from '../domain'
 import { tr } from '../i18n'
 import { reactive, ref } from 'vue'
 import ReviewCheck from './ReviewCheck.vue'
@@ -9,6 +11,8 @@ import RestorePreview from '../RestorePreview.vue'
 import type { DesktopControls } from '../useDesktop'
 import UmiMark from './UmiMark.vue'
 import Button from './Button.vue'
+import Input from './Input.vue'
+import AgentStatus from './AgentStatus.vue'
 import Dialog from './Dialog.vue'
 import StatusMark from './StatusMark.vue'
 import { states } from '../domain'
@@ -36,6 +40,7 @@ const event = {
 }
 const open = ref(false),
   title = ref('')
+const previewDate = ref(dayKey(new Date()))
 </script>
 <template>
   <main class="gallery">
@@ -66,6 +71,12 @@ const open = ref(false),
         :alt="tr('done')"
       />
     </div>
+    <div class="tw:flex tw:flex-wrap tw:gap-4" role="group" :aria-label="tr('assistantStatus')">
+      <AgentStatus state="running" :label="tr('thinking')" />
+      <AgentStatus state="waiting" :label="tr('needsReview')" />
+      <AgentStatus state="done" :label="tr('completed')" />
+      <AgentStatus state="failed" :label="tr('failed')" />
+    </div>
     <h2>{{ tr('status') }}</h2>
     <div class="row"><StatusMark v-for="(_, k) in states" :key="k" :status="k" /></div>
     <h2>{{ tr('action') }}</h2>
@@ -77,7 +88,7 @@ const open = ref(false),
       ><Button disabled>{{ tr('saving') }}</Button>
     </div>
     <h2>{{ tr('form') }}</h2>
-    <label>{{ tr('title') }}<input :placeholder="tr('whatNeedsFollowingUp')" /></label
+    <label>{{ tr('title') }}<Input :placeholder="tr('whatNeedsFollowingUp')" /></label
     ><label
       >{{ tr('comments')
       }}<textarea rows="3" :placeholder="tr('addAConclusionOrContext')"></textarea>
@@ -133,7 +144,7 @@ const open = ref(false),
         <div class="dbody">
           <label
             >{{ tr('taskTitle')
-            }}<input
+            }}<Input
               v-model="title"
               required
               maxlength="120"
@@ -151,6 +162,7 @@ const open = ref(false),
               <option>{{ tr('work') }}</option>
             </select></label
           >
+          <label>{{ tr('date') }}<DateField type="date" v-model="previewDate" required /></label>
         </div>
         <footer class="dfoot">
           <Button @click="open = false">{{ tr('cancel') }}</Button><Button

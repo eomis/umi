@@ -113,7 +113,7 @@ test('English demo disables desktop controls and preserves real preferences', as
   expect(await page.evaluate(() => localStorage.getItem('umi.keepRunning'))).toBe('true')
 })
 
-test('事项操作暂停与恢复跟进，铃铛和系统通知同步保留普通提醒', async ({ page }) => {
+test('事项操作暂停与恢复跟进，头像摘要和系统通知同步保留普通提醒', async ({ page }) => {
   const data = empty()
   data.tasks = [
     { ...story().tasks[0]!, id: 3, title: 'Release', status: 'active', archived: false },
@@ -136,14 +136,14 @@ test('事项操作暂停与恢复跟进，铃铛和系统通知同步保留普�
       return dates.map((d) => d.id)
     })
   await expect.poll(plan).toEqual([21, 22])
-  await button('提醒与进展').click()
+  await button('umi 摘要').click()
   await page.locator('.alert-row').filter({ hasText: 'Check' }).locator('.run-input').click()
   await button('事项操作').click()
   await button('暂停跟进').press('Enter')
   await expect(button('恢复跟进')).toBeVisible()
   await expect.poll(plan).toEqual([21])
   await page.reload()
-  await button('提醒与进展').click()
+  await button('umi 摘要').click()
   await expect(page.locator('.alert-row')).toHaveCount(1)
   await expect(page.locator('.alert-row')).toContainText('Meeting')
   await page.locator('.alert-row .run-input').click()
@@ -153,6 +153,6 @@ test('事项操作暂停与恢复跟进，铃铛和系统通知同步保留普�
   await expect.poll(plan).toEqual([21, 22])
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
-  await button('提醒与进展').click()
+  await button('umi 摘要').click()
   await expect(page.locator('.alert-row')).toHaveCount(2)
 })

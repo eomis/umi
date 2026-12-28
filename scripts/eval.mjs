@@ -21,6 +21,7 @@ const blank = {
   title: '',
   description: '',
   reply: '',
+  report: '',
   memory: '',
   memoryBasis: '',
   memoryCategory: '',
@@ -51,7 +52,7 @@ function score({ expected, context }, decision) {
         )
       )
         errors.push(key)
-    } else if (['description', 'next', 'reply'].includes(key)) {
+    } else if (['description', 'next', 'reply', 'report'].includes(key)) {
       if (typeof actual !== 'string' || !actual.includes(value)) errors.push(key)
     } else if (key === 'steps') {
       if (
@@ -122,12 +123,22 @@ switch (mode) {
     print(await evaluate(true))
     break
   case 'export': {
-    const system = readFileSync('src-tauri/src/harness.rs', 'utf8').match(
-      /const INSTRUCTION: &str = r#"([\s\S]*?)"#;/,
-    )?.[1]
-    assert.ok(system)
-    for (const { id, context } of scenarios)
+    const rust = readFileSync('src-tauri/src/harness.rs', 'utf8')
+    const prompts = Object.fromEntries(
+      Array.from(
+        rust.matchAll(/const (INSTRUCTION|MEMORY|RESPONSE): &str = r#"([\s\S]*?)"#;/g),
+        (m) => [m[1], m[2]],
+      ),
+    )
+    assert.ok(prompts.INSTRUCTION && prompts.RESPONSE && prompts.MEMORY)
+    for (const { id, context } of scenarios) {
+      const system = [
+        prompts.INSTRUCTION,
+        context.learning ? prompts.MEMORY : '记忆字段全部留空或0。',
+        prompts.RESPONSE,
+      ].join('\n')
       print({ id, system, input: JSON.stringify(context), template: blank })
+    }
     break
   }
   case 'score': {

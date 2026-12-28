@@ -1,6 +1,8 @@
 //! Task tools have a separate, interactive permission boundary. Neither model replies
 //! nor scheduled work can approve an action. Only one preview is held in this process.
+pub(crate) mod browse;
 mod local;
+pub(crate) mod project;
 mod receipt;
 pub(crate) use local::valid_draft;
 mod remote;

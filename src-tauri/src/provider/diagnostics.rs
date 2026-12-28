@@ -109,6 +109,7 @@ pub(super) fn record(
     let (service, model) = match &provider {
         Provider::OpenAI { model, .. } => ("API", Some(model)),
         Provider::Ollama { model } => ("Ollama", Some(model)),
+        Provider::Antigravity { model, .. } => ("Antigravity CLI", model.as_ref()),
         Provider::Claude { model, .. } => ("Claude Code", model.as_ref()),
         Provider::Codex { model, .. } => ("Codex CLI", model.as_ref()),
         Provider::CodeBuddy { model, .. } => ("CodeBuddy CLI", model.as_ref()),

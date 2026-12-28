@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateField from './ui/DateField.vue'
 import { tr, label } from './i18n'
 import { ref } from 'vue'
 import { Link2 } from '@lucide/vue'
@@ -103,8 +104,8 @@ async function save(remove = false) {
             maxlength="140"
         /></label>
         <div v-if="schedule" class="line">
-          <label>{{ tr('date') }}<input type="date" v-model="day" required /></label
-          ><label>{{ tr('time') }}<input type="time" v-model="time" required /></label>
+          <label>{{ tr('date') }}<DateField type="date" v-model="day" required /></label
+          ><label>{{ tr('time') }}<DateField type="time" v-model="time" required /></label>
         </div>
         <template v-else>
           <FilePicker

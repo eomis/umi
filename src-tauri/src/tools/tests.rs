@@ -10,7 +10,7 @@ use std::{
 };
 use tempfile::{Builder, TempDir};
 
-fn temp() -> TempDir {
+pub(super) fn temp() -> TempDir {
     // Use a real path in fixtures. On Windows TEMP can contain a DOS short
     // name and canonicalize returns a verbatim prefix that grants reject.
     let base = std::env::temp_dir().canonicalize().unwrap();
@@ -31,6 +31,7 @@ fn task_db(path: &Path) -> Db {
         source: None,
         space: None,
         parent: None,
+        status: None,
         description: None,
     })
     .unwrap();

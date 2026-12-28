@@ -88,21 +88,31 @@ fn bounded_inspection_only() {
     .is_err());
     assert_eq!(calls, 1);
     calls = 0;
-    harness::run_named(&db, input, model(), vec![], Some("小林"), |_, req| {
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&req.input).unwrap()["userNickname"],
-            "小林"
-        );
-        calls += 1;
-        if calls == 1 {
-            assert_eq!(req.phase, harness::Phase::Thinking);
-            assert!(!req.input.contains("隐藏结论"));
-            return Ok(decision("inspect", id));
-        }
-        assert_eq!(req.phase, harness::Phase::Inspecting);
-        assert!(req.input.contains("隐藏结论"));
-        Ok(decision("none", id))
-    })
+    harness::run_named(
+        &db,
+        input,
+        model(),
+        vec![],
+        harness::Profile {
+            nickname: Some("小林".into()),
+            ..Default::default()
+        },
+        |_, req| {
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&req.input).unwrap()["userNickname"],
+                "小林"
+            );
+            calls += 1;
+            if calls == 1 {
+                assert_eq!(req.phase, harness::Phase::Thinking);
+                assert!(!req.input.contains("隐藏结论"));
+                return Ok(decision("inspect", id));
+            }
+            assert_eq!(req.phase, harness::Phase::Inspecting);
+            assert!(req.input.contains("隐藏结论"));
+            Ok(decision("none", id))
+        },
+    )
     .unwrap();
     assert_eq!(calls, 2);
     let input = note(&db);

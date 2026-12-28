@@ -217,7 +217,7 @@ export function applyExample(db: Workspace, a: Action) {
         title: a.title,
         revision: 1,
         source: a.source,
-        status: 'mine',
+        status: a.status ?? 'mine',
         updated: now,
         pinned: false,
         archived: false,

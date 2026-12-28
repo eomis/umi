@@ -17,6 +17,8 @@ if (!example) {
     /* blocked storage or exhausted quota, retry on next launch */
   }
 }
+// Preserve a reviewed attachment across in-app navigation, never in localStorage.
+export const projectDraft = ref('')
 const temporary = new Map<string, string>()
 export function saved<T>(key: string, initial: T) {
   const state = ref<T>(initial)
@@ -53,6 +55,7 @@ export function saved<T>(key: string, initial: T) {
   )
   return state
 }
+export const localFiles = saved('localFiles', !example)
 export const profile = saved('name', example ? 'Alex' : '我')
 
 export const sources = saved('sources', [] as Provider[])

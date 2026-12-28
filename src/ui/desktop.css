@@ -149,6 +149,7 @@
   font-variant-numeric: tabular-nums;
   height: 39px;
 }
+select,
 .pref-filters select,
 .sheet .dbody select {
   appearance: none;
@@ -165,7 +166,7 @@
 .sheet .dbody :is(input:not([type='checkbox']), select, textarea):focus {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  box-shadow: 0 1px 2px var(--shadow-faint);
 }
 .sheet
   .dbody

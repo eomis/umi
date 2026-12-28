@@ -37,6 +37,8 @@ fn limits(v: &Value) -> Vec<Window> {
 }
 #[derive(Serialize, Debug)]
 pub struct Probe {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) efforts: std::collections::BTreeMap<String, Vec<Effort>>,
     pub(super) limits: Vec<Window>,
     pub(super) version: String,
     pub(super) status: String,
@@ -44,12 +46,16 @@ pub struct Probe {
 }
 pub fn catalog(provider: Provider) -> Result<Probe, String> {
     match provider {
+        Provider::Antigravity { path, .. } => {
+            antigravity::catalog(trusted(&path, "Antigravity CLI")?)
+        }
         Provider::Codex { path, .. } => {
             codex_probe(trusted(&path, "Codex CLI")?, Duration::from_secs(12), true)
         }
         Provider::Claude { path, .. } => {
             trusted(&path, "Claude Code")?;
             Ok(Probe {
+                efforts: Default::default(),
                 limits: vec![],
                 version: String::new(),
                 status: String::new(),
@@ -62,6 +68,9 @@ pub fn catalog(provider: Provider) -> Result<Probe, String> {
 }
 pub fn probe(provider: Provider) -> Result<Probe, String> {
     let models = match provider {
+        Provider::Antigravity { path, .. } => {
+            return antigravity::catalog(trusted(&path, "Antigravity CLI")?)
+        }
         Provider::Claude { path, .. } => return claude::probe(trusted(&path, "Claude Code")?),
         Provider::Codex { path, .. } => {
             return codex_probe(trusted(&path, "Codex CLI")?, Duration::from_secs(12), false)
@@ -73,6 +82,7 @@ pub fn probe(provider: Provider) -> Result<Probe, String> {
         Provider::Ollama { .. } => api::models(None)?,
     };
     Ok(Probe {
+        efforts: Default::default(),
         limits: vec![],
         status: if models.is_empty() {
             "已连接，未列出模型"
@@ -169,6 +179,7 @@ fn codex_probe(path: &Path, deadline: Duration, models_only: bool) -> Result<Pro
             "未登录，请先在终端运行 codex login"
         };
         let mut models = Vec::new();
+        let mut efforts = std::collections::BTreeMap::new();
         let mut cursor = Value::Null;
         for id in 3..13 {
             send(
@@ -178,6 +189,19 @@ fn codex_probe(path: &Path, deadline: Duration, models_only: bool) -> Result<Pro
             for item in page["data"].as_array().ok_or("模型列表格式无效。")? {
                 if let Some(name) = item["model"].as_str().or(item["id"].as_str()) {
                     if model_name(name).is_ok() && !models.iter().any(|x| x == name) {
+                        let levels: Vec<Effort> = item["supportedReasoningEfforts"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .take(16)
+                            .filter_map(|level| {
+                                serde_json::from_value(level["reasoningEffort"].clone()).ok()
+                            })
+                            .collect();
+                        if item["isDefault"] == true {
+                            efforts.insert(String::new(), levels.clone());
+                        }
+                        efforts.insert(name.to_owned(), levels);
                         models.push(name.to_owned())
                     }
                 }
@@ -196,6 +220,7 @@ fn codex_probe(path: &Path, deadline: Duration, models_only: bool) -> Result<Pro
             vec![]
         };
         Ok(Probe {
+            efforts,
             limits,
             version,
             status: status.into(),
@@ -228,7 +253,7 @@ read -r b
 read -r c
 echo '{"id":2,"result":{"account":{"name":"private"}}}'
 read -r d
-echo '{"id":3,"result":{"data":[{"model":"one"}],"nextCursor":"second"}}'
+echo '{"id":3,"result":{"data":[{"model":"one","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"unknown"}]}],"nextCursor":"second"}}'
 read -r e
 echo "$e" | grep -q second || exit 1
 echo '{"id":4,"result":{"data":[{"model":"two"}]}}'"#,
@@ -237,6 +262,8 @@ echo '{"id":4,"result":{"data":[{"model":"two"}]}}'"#,
         assert_eq!(p.version, "2.0");
         assert_eq!(p.status, "已登录");
         assert_eq!(p.models, ["one", "two"]);
+        assert_eq!(p.efforts["one"], [Effort::Low]);
+        assert_eq!(p.efforts[""], p.efforts["one"]);
         assert!(!json!(p).to_string().contains("private"));
     }
     #[test]

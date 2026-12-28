@@ -4,6 +4,7 @@ use scheduler::{job_command, sync_scheduler};
 mod updates;
 mod upgrade;
 pub use pi::worker_mode;
+mod browser;
 mod context;
 mod db;
 mod desktop;
@@ -116,7 +117,10 @@ async fn discover() -> Result<Vec<provider::Tool>, String> {
         .map_err(|_| "未能完成检测。".into())
 }
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn respond(
+    app: tauri::AppHandle,
+    local_files: Option<bool>,
     db: State<'_, Db>,
     id: i64,
     provider: provider::Provider,
@@ -130,7 +134,12 @@ async fn respond(
         db::Input::Chat(id),
         provider,
         workers.unwrap_or_default(),
-        nickname,
+        harness::Profile {
+            nickname,
+            folders: local_files
+                .unwrap_or(false)
+                .then(|| tools::browse::Folders::from_app(&app)),
+        },
         progress,
     )
     .await
@@ -150,7 +159,10 @@ async fn respond_comment(
         db::Input::Comment { task, id: comment },
         provider,
         workers.unwrap_or_default(),
-        nickname,
+        harness::Profile {
+            nickname,
+            folders: None,
+        },
         progress,
     )
     .await
@@ -160,7 +172,7 @@ async fn dispatch(
     input: db::Input,
     provider: provider::Provider,
     workers: Vec<team::Worker>,
-    nickname: Option<String>,
+    profile: harness::Profile,
     progress: Progress,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -169,7 +181,7 @@ async fn dispatch(
             input,
             provider,
             workers,
-            nickname.as_deref(),
+            profile,
             |source, request| {
                 let _ = progress.send(request.phase);
                 provider::answer(source, request)
@@ -254,6 +266,7 @@ pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry
             desktop::desktop_notifications,
             desktop::desktop_schedule,
             desktop::choose_tool_folder,
+            tools::project::choose_project,
             tool_command,
             job_command,
             sync_scheduler,
@@ -263,6 +276,7 @@ pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry
             pending,
             review_due,
             attachment,
+            browser::open_web,
             export_calendar,
             apply,
             discover,

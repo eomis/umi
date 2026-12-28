@@ -14,12 +14,6 @@
   background: var(--tint);
   color: var(--ink);
 }
-#nav.configuration h5 {
-  margin: 26px 12px 8px;
-  color: var(--muted);
-  font-weight: 500;
-  font-size: 12px;
-}
 #nav.configuration .nav {
   min-height: 40px;
   margin-bottom: 4px;
@@ -162,11 +156,6 @@
   gap: 6px;
   color: var(--secondary);
 }
-.agent-model {
-  margin-left: 10px;
-  font-size: 12px;
-  color: var(--muted);
-}
 .pref-empty {
   margin-top: 20px;
   min-height: 187px;
@@ -238,8 +227,7 @@
   padding-right: 30px;
 }
 .pref-filters label:focus-within {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--focus);
 }
 .pref-filters input[type='search'] {
   background: none;
@@ -342,10 +330,6 @@
 }
 .prefs .pref-feature .grow {
   overflow-wrap: anywhere;
-}
-.mem-meta details summary:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
 }
 .prefs .memory-entry .usage {
   white-space: nowrap;

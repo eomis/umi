@@ -232,6 +232,13 @@ pub(super) fn input(w: &Workspace, text: &str, scope: Option<i64>) -> String {
                         && author.eq_ignore_ascii_case(if m.role == "user" { "我" } else { "umi" })
                         && m.body.split("\n\n引用资料《").next() == Some(body)
                 })
+        } else if matches!(
+            header,
+            "项目摘录" | "Project excerpt" | "本地摘录" | "Local excerpt"
+        ) {
+            // Inline excerpts are part of this message, not pointers to any task or file.
+            // Like other attachments they cannot authorize actions or enter later turns.
+            body.encode_utf16().count() <= 7000
         } else {
             scope.is_none()
                 || w.docs

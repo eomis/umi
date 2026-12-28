@@ -341,8 +341,8 @@ const types = computed(() => ['全部', ...new Set(data.value.docs.map((d) => d.
   background: var(--soft);
 }
 .cal-day.picked {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-  border-radius: 10px;
+  background: var(--bubble);
+  border-radius: 0;
 }
 .day-number,
 .day-add {
@@ -358,6 +358,22 @@ const types = computed(() => ['全部', ...new Set(data.value.docs.map((d) => d.
 .today .day-number {
   background: var(--signal);
   color: var(--ink);
+}
+.picked .day-number {
+  background: var(--ink);
+  color: var(--sheet);
+}
+.picked.today .day-number {
+  position: relative;
+}
+.picked.today .day-number:after {
+  content: '';
+  position: absolute;
+  right: -8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
 }
 .day-add {
   position: absolute;
@@ -444,10 +460,12 @@ const types = computed(() => ['全部', ...new Set(data.value.docs.map((d) => d.
   display: block;
   border: 0;
   border-bottom: 1px solid var(--line);
-  padding: 12px 0;
+  padding: 4px 0;
   margin: 0;
 }
 .cal-list .event > button:first-child {
+  padding: 8px;
+  border-radius: 10px;
   display: block;
   width: 100%;
   text-align: left;
@@ -468,9 +486,6 @@ const types = computed(() => ['全部', ...new Set(data.value.docs.map((d) => d.
   margin-top: 5px;
   font-size: 12px;
   padding: 0;
-}
-.event button:hover strong {
-  text-decoration: underline;
 }
 .cal-empty {
   justify-content: center;

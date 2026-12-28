@@ -1,0 +1,47 @@
+/* Retain ordinary Tab navigation. Only keyboard-driven movement needs a
+   visual indicator, kept inside the control to avoid clipped outer rings. */
+:root #app :is(button, summary, a[href], input, select, textarea, [tabindex]):focus,
+:root .desktop-popup :focus {
+  outline: none;
+}
+:root:not([data-umi-pointer])
+  #app
+  :is(
+    button,
+    summary,
+    a[href],
+    input[type='checkbox'],
+    input[type='radio'],
+    [tabindex='0']:not([role='separator'])
+  ):focus-visible,
+:root:not([data-umi-pointer]) #app .status-control:has(select:focus-visible),
+:root:not([data-umi-pointer]) .desktop-popup button:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    inset 0 0 0 3px var(--hover);
+}
+:is(input:not([type='checkbox'], [type='radio'], [type='file']), select, label textarea):focus {
+  border-color: var(--focus);
+}
+:root:not([data-umi-pointer]) #app :is(#chatbox, #commentBox):has(textarea:focus-visible) {
+  border-color: var(--focus);
+}
+@media (forced-colors: active) {
+  :root #app :is(button, summary, a[href], input, textarea, select, [tabindex]):focus-visible,
+  :root #app .status-control:has(select:focus-visible),
+  :root .desktop-popup :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Preserve segmented keyboard entry but use the same popup on both platforms. */
+input:is([type='date'], [type='time'], [type='datetime-local']) {
+  appearance: none;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+input::-webkit-calendar-picker-indicator,
+input::-webkit-inner-spin-button {
+  display: none;
+}

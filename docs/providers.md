@@ -4,16 +4,23 @@
 
 In **Settings → Connections**, choose a single source for the main assistant. umi owns storage, context selection, permissions and recovery. A detected tool remains inactive until selected. Model listings do not prove account access.
 
-| Source         | Requirements and behavior                                                                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compatible API | Enter a full base URL such as `https://api.openai.com/v1`. Chat Completions JSON mode is required. Remote URLs require HTTPS. Loopback HTTP is allowed.                                                                                         |
-| Ollama         | Uses `127.0.0.1:11434`. Select an installed model.                                                                                                                                                                                              |
-| Claude Code    | Use `claude auth login` in a terminal if needed. The installed version must support noninteractive JSON, disabling tools and disabling session persistence. Check login and choose an alias or model ID.                                        |
-| Codex CLI      | Requires app-server, structured output, ephemeral runs and tool restrictions. Inspect the local catalog or enter an ID. Usage reads the [app-server](https://developers.openai.com/codex/app-server/) rate limit response on demand.            |
-| CodeBuddy CLI  | Requires noninteractive mode, restricted tools and MCP, controlled sources and a single response. Model candidates can come from the installation or command help. Detection does not verify login. Quota warnings reflect calls since startup. |
-| Gemini CLI     | Discovery only.                                                                                                                                                                                                                                 |
+| Source          | Requirements and behavior                                                                                                                                                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compatible API  | Enter a full base URL such as `https://api.openai.com/v1`. Chat Completions JSON mode is required. Remote URLs require HTTPS. Loopback HTTP is allowed.                                                                                         |
+| Ollama          | Uses `127.0.0.1:11434`. Select an installed model.                                                                                                                                                                                              |
+| Claude Code     | Use `claude auth login` in a terminal if needed. The installed version must support noninteractive JSON, disabling tools and disabling session persistence. Check login and choose an alias or model ID.                                        |
+| Codex CLI       | Requires app-server, structured output, ephemeral runs and tool restrictions. Inspect the local catalog or enter an ID. Usage reads the [app-server](https://developers.openai.com/codex/app-server/) rate limit response on demand.            |
+| CodeBuddy CLI   | Requires noninteractive mode, restricted tools and MCP, controlled sources and a single response. Model candidates can come from the installation or command help. Detection does not verify login. Quota warnings reflect calls since startup. |
+| Antigravity CLI | Uses [agy in headless mode](https://antigravity.google/docs/cli/headless/). The model picker reads `agy models`. umi sends one prompt over stdin with sandboxing and [tool restrictions](https://antigravity.google/docs/permissions/) enabled. |
+| Gemini CLI      | Discovery only.                                                                                                                                                                                                                                 |
 
 On Windows, direct launches require an executable. Script wrappers may appear in discovery. Return to the CLI default to let the tool select its own model. Usage checks do not send a test prompt.
+
+## Choosing a model and reasoning effort
+
+Choose the assistant’s connection in Settings → Connections. Open the model button beside a local tool to set its defaults. Each agent can choose its own model and effort on the same device. Changing the assistant’s model leaves the agent's choice intact. Find executable paths under Connection diagnostics.
+
+Default effort sends no override. Codex options come from [model/list](https://developers.openai.com/codex/app-server/). Antigravity variants retain their full model ID. CodeBuddy, [Claude Code](https://code.claude.com/docs/en/cli-reference) and other Antigravity models use the CLI effort option. Available levels depend on the installed version and model. Compatible APIs receive `reasoning_effort` only when selected. Leave the default if the service lacks support. Ollama uses its model defaults.
 
 ## Data flow
 

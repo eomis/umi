@@ -5,8 +5,9 @@ import { workspace } from './workspace'
 import { desktop } from './native'
 import { example } from './prefs'
 import { formatTime, type Material } from './domain'
+import MarkdownText from './ui/MarkdownText.vue'
 import { compareLines, previewText } from './library'
-const props = defineProps<{ entry: Material }>()
+const props = defineProps<{ entry: Material; open?: (url: string) => void }>()
 const { data } = workspace()
 const image = ref(''),
   failed = ref(false),
@@ -64,6 +65,15 @@ const text = computed(() => previewText(props.entry.title, props.entry.body))
       </div>
     </template>
     <pre v-else-if="/\.(json|csv|tsv|log|xml|html|ya?ml)$/i.test(entry.title)">{{ text }}</pre>
+    <MarkdownText
+      v-else-if="
+        /\.(md|markdown)$/i.test(entry.title) ||
+        (entry.kind === '文档' && !/\.[a-z0-9]{1,8}$/i.test(entry.title))
+      "
+      class="paper"
+      :text="text"
+      :open="open"
+    />
     <p v-else class="paper">{{ text }}</p>
   </template>
 </template>

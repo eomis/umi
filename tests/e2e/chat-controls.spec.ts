@@ -27,6 +27,8 @@ test('消息支持复制、编辑后重发、引用、取消和返回原话', as
   await box.press('Enter')
   await expect(page.locator('.message')).toHaveCount(4)
   await page.reload()
+  await expect(page.locator('.quote-history')).toContainText('模拟的回复')
+  if (process.env.UMI_SHOTS) await page.screenshot({ path: '.tools/reply-sent.png' })
   await page.locator('.quote-history').click()
   await expect(reply).toHaveClass(/highlight/)
   await expect(page.locator('.me p').first()).toHaveText('下周安排如何？')
@@ -34,7 +36,7 @@ test('消息支持复制、编辑后重发、引用、取消和返回原话', as
 test('本机 CLI 可选模型、回到默认、填写 ID，昵称随主请求传入，头像本地存取', async ({ page }) => {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await click('设置')
-  for (const name of ['Codex CLI', 'CodeBuddy CLI', 'Claude Code']) {
+  for (const name of ['Codex CLI', 'CodeBuddy CLI', 'Antigravity CLI', 'Claude Code']) {
     await click('选择模型 · ' + name)
     const select = page.getByRole('combobox', { name: '选择模型' })
     await select.selectOption('local-model')
@@ -45,6 +47,14 @@ test('本机 CLI 可选模型、回到默认、填写 ID，昵称随主请求传
     await click('保存')
     await expect(page.getByLabel('选择模型 · ' + name)).toContainText('默认模型')
   }
+  await page
+    .locator('.setting')
+    .filter({ hasText: 'Antigravity CLI' })
+    .getByText('用于 umi')
+    .click()
+  await page.reload()
+  await click('设置')
+  await expect(page.locator('.pref-feature')).toContainText('Antigravity CLI')
   await click('选择模型 · Codex CLI')
   await page.getByRole('combobox', { name: '选择模型' }).selectOption('!manual')
   await page.getByLabel('模型名').fill('custom-name')
@@ -94,4 +104,33 @@ test('日程按月和周切换，窄窗口内保持选中日期并快捷新增',
   expect(
     await page.locator('.planner').evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBeTruthy()
+})
+
+test('Long quotes stay inside the composer and sent bubble beside a task', async ({ page }) => {
+  await page.getByText('查看示例').click()
+  await page.setViewportSize({ width: 940, height: 670 })
+  await page.locator('.askLine').first().click()
+  const input = page.getByLabel('对话输入')
+  const original = '这个链接的说明比较长。' + 'a'.repeat(550)
+  await input.fill(original)
+  await input.press('Enter')
+  const message = page.locator('.me').filter({ hasText: original }).first()
+  await message.hover()
+  await message.getByLabel('引用回复').click()
+  const quote = page.locator('.draft-reference')
+  await expect(quote).toContainText(original)
+  await input.fill('第一段')
+  await quote.locator('.message-quote').click()
+  await expect(input).toHaveValue('第一段')
+  await input.press('Enter')
+  const bubble = page.locator('.reply-bubble').last()
+  await expect(bubble).toContainText('第一段')
+  for (const selector of ['#main', '#chatbox', '.reply-bubble']) {
+    expect(
+      await page
+        .locator(selector)
+        .last()
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
+  }
 })

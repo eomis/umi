@@ -22,10 +22,6 @@ input[type='checkbox'] {
   flex: none;
   accent-color: var(--ink);
 }
-input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
-}
 input:disabled + span {
   color: var(--muted);
 }

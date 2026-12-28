@@ -30,10 +30,17 @@ Lumo 源码复核基于标签 `v0.2.15`、提交 `3074306ee3a98f5f8fd301c4b04f14
 
 ## 启用之前
 
+- 在「设置 → 连接」选择 Antigravity CLI。umi 通过 `agy models` 读取模型列表，用[非交互模式](https://antigravity.google/docs/cli/headless/)从标准输入发送单次请求，并启用沙箱和[工具限制](https://antigravity.google/docs/permissions/)。Gemini CLI 是另一个工具，目前只支持发现。
 - 在本机用临时空用户目录验证了 Codex 的 `initialize`、`account/read`、`model/list`。未登录时也能获得模型目录，目录存在不能证明账号可用。验证不使用真实用户令牌。
 - 兼容服务使用 [keyring](https://docs.rs/keyring/3.6.3/keyring/) 存取密钥。按规范化地址隔离，禁止跨站自动重定向。WebView 偏好、Agent 职责和本机 SQLite 以普通本地数据存储，请勿把密钥写进这些区域。
 - 独立模型来源可在不同服务间传输事项。工作区隔离无法约束用户自行安装的第三方二进制或服务端如何处理输入。正式发布前需要按版本验证 CLI 权限、凭据、网络错误与断点恢复。
 - 下一阶段关注持久队列、可取消的长任务、明确的文件权限和验收证据。MCP、Skills、休眠续跑及自动完结暂未启用。
+
+## 选择模型和思考程度
+
+在「设置 → 连接」点本机工具右侧的模型名，选择主助理的模型和思考程度。在「Agents」里可以为每个 Agent 单独选择。更改主助理的本机模型，不会修改已保存的 Agent。需要排查安装问题时，在「连接诊断」展开本机工具与路径。
+
+默认不传思考参数。Codex 读取 [模型目录](https://developers.openai.com/codex/app-server/) 返回的档位。Antigravity 的分档模型保留完整 ID。其他 Antigravity 模型、CodeBuddy 和 [Claude Code](https://code.claude.com/docs/en/cli-reference) 使用 CLI 的思考参数，支持范围取决于本机版本和具体模型。兼容 API 仅在明确选择时传 `reasoning_effort`。Ollama 沿用模型默认设置。
 
 ## 排查调用失败
 

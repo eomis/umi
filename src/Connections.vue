@@ -4,6 +4,7 @@ import UserAvatar from './ui/UserAvatar.vue'
 import UmiMark from './ui/UmiMark.vue'
 import { ref, computed, watch, reactive } from 'vue'
 import {
+  Boxes,
   Check,
   RefreshCw,
   Terminal,
@@ -12,7 +13,6 @@ import {
   Trash2,
   Plus,
   ChevronRight,
-  Boxes,
   ShieldCheck,
   Fingerprint,
 } from '@lucide/vue'
@@ -23,22 +23,31 @@ import {
   type Provider,
   type SettingsPage,
   type Tool,
-  sourceName,
+  type Effort,
 } from './domain'
 import { workspace } from './workspace'
 import { desktop, type QuotaWindow } from './native'
-import { matches, cliProvider } from './providers'
+import ModelFields from './ModelFields.vue'
+import {
+  matches,
+  sameConnection,
+  providerSummary,
+  cliProvider,
+  toolNames,
+  effortLabel,
+} from './providers'
 import ModelHistory from './ModelHistory.vue'
 import MemorySettings from './MemorySettings.vue'
 import DataSettings from './DataSettings.vue'
 import Agents from './Agents.vue'
-import { profile, avatar, sources, workers, example } from './prefs'
+import { localFiles, profile, avatar, sources, workers, example } from './prefs'
 import Dialog from './ui/Dialog.vue'
 defineProps<{ page: SettingsPage }>()
 const emit = defineEmits<{ selected: []; navigate: [page: SettingsPage]; origin: [id: number] }>()
 const { data, tools, source, disconnected, scanning, scan, error, change, writing } = workspace()
 function remember(p: Provider) {
-  if (!sources.value.some((x) => matches(x, p))) sources.value.push(p)
+  if (sources.value.some((x) => matches(x, p))) return
+  sources.value = [...sources.value.filter((x) => !sameConnection(x, p)), p]
 }
 if (source.value) remember(source.value)
 function select(p: Provider | null) {
@@ -108,7 +117,6 @@ const clearResults = () => {
 }
 watch([type, base], clearResults, { flush: 'sync' })
 function edit(p?: Provider) {
-  catalogId++
   original.value = p
   type.value = p?.type ?? 'ollama'
   model.value = p?.model ?? ''
@@ -116,42 +124,45 @@ function edit(p?: Provider) {
   base.value = p?.type === 'openai' ? p.base : ''
   clearResults()
   editor.value = 'provider'
-  custom.value = false
-  if (p && 'path' in p) void listModels(p)
+  effort.value = p && p.type !== 'ollama' ? p.effort : undefined
 }
 watch(model, () => {
   result.value = ''
   confirming.value = false
 })
-const custom = ref(false)
-const loadingModels = ref(false)
-const bundled = ref(false)
-let catalogId = 0
-async function listModels(p: Provider) {
-  loadingModels.value = true
-  const active = ++catalogId
-  bundled.value = false
-  try {
-    const response = await desktop.probe(p, true)
-    if (active === catalogId) {
-      models.value = response.models
-      bundled.value = response.status === '安装包候选'
-    }
-  } catch {
-    if (active === catalogId) result.value = tr('couldNotLoadModelsUseTheDefault')
-  } finally {
-    if (active === catalogId) loadingModels.value = false
-  }
-}
+const effort = ref<Effort>()
+const fields = ref<InstanceType<typeof ModelFields>>()
+const visibleTools = computed(() => tools.value.filter((t) => t.supported))
+watch(
+  [type, base],
+  () => {
+    effort.value = undefined
+  },
+  { flush: 'sync' },
+)
 const cli = computed(
-  () => type.value === 'claude' || type.value === 'codex' || type.value === 'codebuddy',
+  () =>
+    type.value === 'claude' ||
+    type.value === 'codex' ||
+    type.value === 'codebuddy' ||
+    type.value === 'antigravity',
 )
 const current = computed<Provider>(() => {
   const name = model.value.trim()
-  if (type.value === 'claude' || type.value === 'codex' || type.value === 'codebuddy')
-    return { type: type.value, path: path.value, model: name || undefined }
+  if (
+    type.value === 'claude' ||
+    type.value === 'codex' ||
+    type.value === 'codebuddy' ||
+    type.value === 'antigravity'
+  )
+    return { type: type.value, path: path.value, model: name || undefined, effort: effort.value }
   if (type.value === 'openai')
-    return { type: 'openai', base: base.value.trim().replace(/\/+$/, ''), model: name }
+    return {
+      type: 'openai',
+      effort: effort.value,
+      base: base.value.trim().replace(/\/+$/, ''),
+      model: name,
+    }
   return { type: 'ollama', model: name }
 })
 const shared = computed(() => {
@@ -178,6 +189,12 @@ const valid = computed(() => {
     return false
   }
 })
+function levelOf(t: Tool) {
+  const p = toolSource(t)
+  return p.type !== 'ollama' && p.effort
+    ? tr('reasoningEffort') + ' · ' + effortLabel(p.effort)
+    : ''
+}
 function toolSource(tool: Tool): Provider {
   return sources.value.find((x) => 'path' in x && x.path === tool.path) ?? cliProvider(tool)
 }
@@ -198,7 +215,7 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
       if (!old) return
       if (old.type === 'openai' && !shared.value) await desktop.deleteKey(old.base)
       if (matches(old, source.value)) source.value = null
-      for (const w of workers.value) if (matches(w.provider, old)) w.enabled = false
+      for (const w of workers.value) if (sameConnection(w.provider, old)) w.enabled = false
       sources.value = sources.value.filter((x) => !matches(x, old))
       editor.value = undefined
       return
@@ -210,11 +227,12 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
         fault.value = tr('saveTheKeyBeforeTestingTheConnection')
         return
       }
-      catalogId++
-      loadingModels.value = false
       const response = await desktop.probe(p)
       result.value = [localize(response.status), response.version].filter(Boolean).join(' · ')
-      if ('path' in p) showCheck(p.path, response)
+      if ('path' in p) {
+        showCheck(p.path, response)
+        fields.value?.refresh(response)
+      }
       if (!('path' in p)) {
         result.value = [
           tr('catalogChecked'),
@@ -225,7 +243,6 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
       }
       if (!('path' in p) || response.models.length) {
         models.value = response.models
-        bundled.value = false
       }
       return
     }
@@ -236,10 +253,11 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
     }
     if (old) {
       if (matches(old, source.value)) source.value = p
-      if (!matches(p, old))
-        for (const w of workers.value) if (matches(w.provider, old)) w.enabled = false
+      if (!sameConnection(p, old))
+        for (const w of workers.value) if (sameConnection(w.provider, old)) w.enabled = false
       sources.value = sources.value.filter((x) => !matches(x, old))
     }
+    if (source.value && sameConnection(source.value, p)) source.value = p
     remember(p)
     editor.value = undefined
   } catch (e) {
@@ -335,9 +353,9 @@ function editName() {
             example
               ? tr('demo')
               : disconnected
-                ? sourceName(source) + tr('unavailable')
+                ? providerSummary(source) + tr('unavailable')
                 : source
-                  ? tr('connected') + sourceName(source)
+                  ? tr('connected') + providerSummary(source)
                   : tr('notesOnly')
           }}</b>
           <small>{{
@@ -350,43 +368,39 @@ function editName() {
                   : tr('savedOnThisDeviceWithoutModelCalls')
           }}</small>
         </div>
-        <button v-if="source && !example" class="btn" @click="select(null)">
+        <button class="btn" v-if="source && !disconnected && !example" @click="edit(source)">
+          {{ tr('modelSettings') }}
+        </button>
+        <button v-if="source && !example" class="ghost" @click="select(null)">
           {{ tr('switchToNotesOnly') }}
         </button>
       </div>
       <template v-if="!example">
-        <h3 class="pref-section">{{ tr('modelServices') }}</h3>
-        <div class="pref-group">
-          <div
-            v-for="(p, i) in sources.filter((p) => !('path' in p))"
-            :key="i"
-            class="line setting"
-          >
-            <span class="pref-icon"><Server :size="18" /></span>
-            <div class="grow">
-              <b>{{ p.model }}</b><small>{{
-                p.type === 'openai'
-                  ? tr('openaiCompatible') + p.base
-                  : 'Ollama · http://127.0.0.1:11434'
-              }}</small>
-            </div>
-            <span class="using" v-if="matches(p, source)"
-              ><Check :size="15" />{{ tr('inUse') }}</span
+        <template v-if="sources.some((p) => !('path' in p))"
+          ><h3 class="pref-section">{{ tr('modelServices') }}</h3>
+          <div class="pref-group">
+            <div
+              v-for="(p, i) in sources.filter((p) => !('path' in p))"
+              :key="i"
+              class="line setting"
             >
-            <button v-else class="btn" @click="select(p)">{{ tr('useForUmi') }}</button>
-            <button class="icon" :aria-label="tr('editService')" @click="edit(p)">
-              <Pencil :size="15" />
-            </button>
-          </div>
-          <div class="line setting" v-if="!sources.some((p) => !('path' in p))">
-            <span class="pref-icon"><Server :size="18" /></span>
-            <div class="grow">
-              <b>{{ tr('noServicesYet') }}</b><small>{{
-                tr('supportsOpenaiCompatibleApisAndOllama')
-              }}</small>
-            </div>
-          </div>
-        </div>
+              <span class="pref-icon"><Server :size="18" /></span>
+              <div class="grow">
+                <b>{{ p.model }}</b><small>{{
+                  p.type === 'openai'
+                    ? tr('openaiCompatible') + p.base
+                    : 'Ollama · http://127.0.0.1:11434'
+                }}</small>
+              </div>
+              <span class="using" v-if="matches(p, source)"
+                ><Check :size="15" />{{ tr('inUse') }}</span
+              >
+              <button v-else class="btn" @click="select(p)">{{ tr('useForUmi') }}</button>
+              <button class="icon" :aria-label="tr('editService')" @click="edit(p)">
+                <Pencil :size="15" />
+              </button>
+            </div></div
+        ></template>
         <div class="pref-section line">
           <h3 class="grow">{{ tr('localTools') }}</h3>
           <button class="ghost" :disabled="scanning" @click="scan">
@@ -394,14 +408,15 @@ function editName() {
           </button>
         </div>
         <div class="pref-group">
-          <div class="line setting" v-for="t in tools" :key="t.name + t.path">
+          <div class="line setting" v-for="t in visibleTools" :key="t.name + t.path">
             <span class="pref-icon"><Terminal :size="18" /></span>
             <div class="grow">
               <b>{{ t.name }}</b>
-              <small v-if="t.path || t.detail">{{
-                [t.path, t.version, localize(t.detail)].filter(Boolean).join(' · ')
-              }}</small>
-              <div v-if="t.supported && t.name !== 'CodeBuddy CLI'" class="quota">
+              <small v-if="levelOf(t)">{{ levelOf(t) }}</small>
+              <div
+                v-if="t.supported && (t.name === 'Claude Code' || t.name === 'Codex CLI')"
+                class="quota"
+              >
                 <button
                   type="button"
                   class="quota-link"
@@ -437,10 +452,7 @@ function editName() {
                 </div>
               </div>
             </div>
-            <small class="tool-status" v-if="!t.supported">{{
-              t.detected === false ? tr('notFound') : tr('unsupported')
-            }}</small>
-            <template v-else>
+            <template v-if="t.supported">
               <span class="using" v-if="matches(toolSource(t), source)"
                 ><Check :size="15" />{{ tr('inUse') }}</span
               >
@@ -459,7 +471,7 @@ function editName() {
               </button>
             </template>
           </div>
-          <div class="setting line" v-if="!tools.length">
+          <div class="setting line" v-if="!visibleTools.length">
             <Terminal :size="17" />{{ scanning ? tr('detecting') : tr('noCompatibleToolsFound') }}
           </div>
         </div>
@@ -467,7 +479,7 @@ function editName() {
         <button class="pref-route" @click="emit('navigate', 'auth')">
           <ShieldCheck :size="15" />{{ tr('whatTheModelCanAccess') }}<ChevronRight :size="14" />
         </button>
-        <ModelHistory />
+        <ModelHistory :tools />
       </template>
     </template>
     <MemorySettings
@@ -518,11 +530,28 @@ function editName() {
         <div class="setting line">
           <span class="pref-icon"><Server :size="18" /></span>
           <div class="grow">
-            <b>{{ tr('mainModel') }} {{ sourceName(source) }}</b
+            <b>{{ tr('mainModel') }} {{ providerSummary(source) }}</b
             ><small>{{ tr('maySeeRecentChatCalendarEventsMemories') }}</small>
           </div>
           <button class="btn" @click="emit('navigate', 'model')">
             {{ tr('manageConnections') }}
+          </button>
+        </div>
+        <div class="setting line">
+          <span class="pref-icon"><ShieldCheck :size="18" /></span>
+          <div class="grow">
+            <b>{{ tr('chatFiles') }}</b><small>{{ tr('chatFilesHelp') }}</small>
+          </div>
+          <button
+            type="button"
+            class="btn"
+            role="switch"
+            :aria-label="tr('chatFiles')"
+            :aria-checked="localFiles"
+            :disabled="example"
+            @click="localFiles = !localFiles"
+          >
+            {{ localFiles ? tr('chatFilesOn') : tr('chatFilesOff') }}
           </button>
         </div>
         <div class="setting line">
@@ -552,15 +581,11 @@ function editName() {
   <Dialog
     v-if="editor === 'provider'"
     :title="
-      type === 'claude'
-        ? 'Claude Code'
-        : type === 'codebuddy'
-          ? 'CodeBuddy CLI'
-          : type === 'codex'
-            ? 'Codex CLI'
-            : original
-              ? tr('editService')
-              : tr('addService')
+      type === 'openai' || type === 'ollama'
+        ? original
+          ? tr('editService')
+          : tr('addService')
+        : toolNames[type]
     "
     :error="fault"
     @close="
@@ -607,56 +632,33 @@ function editName() {
           </template>
           <p v-else>{{ tr('localOllama12700111434') }}</p>
         </template>
-        <p v-else>{{ path }}</p>
-        <template v-if="cli">
-          <label
-            >{{ tr('chooseModel')
-            }}<select
-              :aria-label="tr('chooseModel')"
-              :value="custom ? '!manual' : model"
-              @change="
-                (ev) => {
-                  const name = (ev.target as HTMLSelectElement).value
-                  custom = name === '!manual'
-                  model = custom ? '' : name
-                }
-              "
-            >
-              <option value="">{{ tr('useCliDefault') }}</option>
-              <option v-if="model && !models.includes(model) && !custom" :value="model">
-                {{ model }}
-              </option>
-              <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
-              <option value="!manual">{{ tr('enterAModelId') }}</option>
-            </select></label
-          >
-          <small v-if="loadingModels">{{ tr('loadingModels') }}</small>
-          <small v-else-if="bundled">{{ tr('theseSuggestionsComeFromTheInstalledPackage') }}</small>
-          <small v-else-if="type === 'claude'">{{
-            tr('cliAliasesAvailabilityDependsOnTheSigned')
-          }}</small>
-          <small v-else-if="!models.length && !result">{{
-            tr('noModelsListedEnterAnIdManually')
-          }}</small>
-          <small
-            v-if="
-              original &&
-              !matches(current, original) &&
-              workers.some((w) => w.enabled && matches(w.provider, original!))
-            "
-            >{{ tr('savingPausesAgentsThatUseTheOld') }}</small
-          >
-        </template>
-        <label v-if="!cli || custom"
+        <label v-if="!cli"
           >{{ tr('modelName')
           }}<input
             v-model="model"
+            @input="effort = undefined"
             maxlength="128"
-            list="models"
+            data-suggestions="models"
+            autocomplete="off"
             :disabled="testing"
             required
-            :placeholder="cli ? tr('enterAModelIdAlt') : tr('enterANameOrTestTheConnection')"
+            :placeholder="tr('enterANameOrTestTheConnection')"
         /></label>
+        <ModelFields
+          ref="fields"
+          :provider="current"
+          v-model:model="model"
+          v-model:effort="effort"
+          :disabled="testing"
+        />
+        <small
+          v-if="
+            original &&
+            !sameConnection(current, original) &&
+            workers.some((w) => w.enabled && sameConnection(w.provider, original!))
+          "
+          >{{ tr('savingPausesAgentsThatUseTheOld') }}</small
+        >
         <datalist id="models"><option v-for="m in models" :key="m" :value="m" /></datalist>
         <small>{{ cli ? tr('cliCheckScope') : tr('catalogScope') }}</small>
         <div class="line">
@@ -695,7 +697,7 @@ function editName() {
         ><button
           type="submit"
           class="primary"
-          :disabled="!valid || testing || (!model.trim() && (!cli || custom))"
+          :disabled="!valid || testing || (!model.trim() && !cli)"
         >
           {{ tr('save') }}
         </button>
@@ -807,7 +809,7 @@ function editName() {
   font-size: 19px;
 }
 .prefs .cli-picker {
-  max-width: 140px;
+  max-width: min(200px, 25vw);
   flex-shrink: 0;
   gap: 4px;
 }

@@ -83,6 +83,58 @@ pub fn target(grants: &Grants, path: &str) -> Result<String> {
     Ok(Path::new(&grants.root).join(path).display().to_string())
 }
 
+// A chat read never creates a reusable task grant. Open the parent and leaf
+// through the same no-follow platform handles as interactive task tools.
+pub(super) fn read_anchor(path: &Path) -> Result<Identity> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|p| matches!(p, Component::ParentDir | Component::CurDir))
+    {
+        return Err(Error::Folder);
+    }
+    platform::folder(path).map(|(_, id)| id)
+}
+pub(super) fn preview(grants: &Grants, name: &str) -> Result<String> {
+    page(grants, name, 0).map(|(body, more)| if more { format!("{body}…") } else { body })
+}
+pub(super) fn page(grants: &Grants, name: &str, offset: usize) -> Result<(String, bool)> {
+    if !grants.read
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':', '\0'])
+        || name.trim().is_empty()
+    {
+        return Err(Error::File);
+    }
+    let file = platform::open(grants, name, false)?;
+    // Offset is measured in characters, independent of the transport encoding.
+    // Keep both skipped bytes and output bounded and fail closed on binary data.
+    if offset > 256 * 1024 {
+        return Err(Error::Limit);
+    }
+    let mut bytes = Vec::new();
+    let limit = (offset * 4 + 8192).max(8192);
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::File)?;
+    let truncated = bytes.len() > limit;
+    bytes.truncate(limit);
+    let value = match std::str::from_utf8(&bytes) {
+        Ok(s) => s,
+        Err(e) if truncated && e.error_len().is_none() => {
+            std::str::from_utf8(&bytes[..e.valid_up_to()]).map_err(|_| Error::File)?
+        }
+        Err(_) => return Err(Error::File),
+    };
+    if value.contains('\0') {
+        return Err(Error::File);
+    }
+    let mut chars = value.chars().skip(offset);
+    let part: String = chars.by_ref().take(8192).collect();
+    super::text(&part)?;
+    Ok((part, truncated || chars.next().is_some()))
+}
+
 pub fn read(grants: &Grants, path: &str) -> Result<String> {
     target(grants, path)?;
     let file = platform::open(grants, path, false)?;

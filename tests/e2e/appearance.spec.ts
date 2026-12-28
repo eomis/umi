@@ -21,9 +21,15 @@ async function colors(el: Locator) {
 }
 test('对话用灰底深字，操作用炭黑，杏橙仅用于小面积强调', async ({ page }) => {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
-  const logo = page.locator('.intro .umi-mark')
-  await expect(logo).toHaveJSProperty('complete', true)
-  expect(await logo.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator('.intro .wordmark')).toBeVisible()
+  expect(
+    await page.evaluate(async () => {
+      const logo = new Image()
+      logo.src = '/umi-logo.svg'
+      await logo.decode()
+      return logo.naturalWidth
+    }),
+  ).toBeGreaterThan(0)
   await click('查看示例')
   await expect(page.locator('.requests')).toBeVisible()
   const bubble = await colors(page.locator('.me p').first())

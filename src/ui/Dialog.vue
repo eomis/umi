@@ -2,6 +2,7 @@
 import { tr } from '../i18n'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { X } from '@lucide/vue'
+import Button from './Button.vue'
 defineProps<{ title: string; error?: string }>()
 defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -17,8 +18,13 @@ onBeforeUnmount(() => dialog.value?.close())
     @click.self="$emit('close')"
   >
     <header class="dhead line">
-      <h3 class="grow">{{ title }}</h3>
-      <button class="icon" :aria-label="tr('close')" @click="$emit('close')"><X /></button>
+      <slot name="heading"
+        ><h3 class="grow">{{ title }}</h3></slot
+      >
+      <Button variant="icon" :aria-label="tr('close')" @click="$emit('close')"
+        ><X aria-hidden="true"
+      /></Button>
+      <slot name="actions" />
     </header>
     <div role="alert" class="error" v-if="error">{{ error }}</div>
     <slot />

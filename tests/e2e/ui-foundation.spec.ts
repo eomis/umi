@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test'
+
+test('dialog uses a single field border and shows keyboard focus after pointer activation', async ({
+  page,
+}) => {
+  await page.goto('/ui')
+  const open = page.getByRole('button', { name: '打开浮窗' })
+  await open.click()
+  const dialog = page.getByRole('dialog')
+  const input = dialog.locator('input[data-slot="input"]')
+  const close = dialog.locator('[data-variant="icon"]')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveCSS('outline-style', 'none')
+  await expect(input).toHaveCSS('border-top-color', 'rgb(102, 102, 102)')
+  await input.fill('A draft')
+  await page.keyboard.press('Shift+Tab')
+  await expect(close).toBeFocused()
+  await expect(close).toHaveCSS('outline-style', 'none')
+  await expect(close).not.toHaveCSS('box-shadow', 'none')
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(open).toHaveCSS('outline-style', 'none')
+  await page.keyboard.press('Enter')
+  await expect(input).toHaveValue('A draft')
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+  await expect(open).toHaveCSS('outline-style', 'none')
+  await expect(open).not.toHaveCSS('box-shadow', 'none')
+})
+
+test('agent state has readable labels and respects reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/ui')
+  const states = page.locator('[data-slot="agent-status"]')
+  await expect(states).toHaveCount(4)
+  await expect(states.first()).toHaveCSS('align-items', 'center')
+  await expect(states.first().locator('svg')).toHaveCSS('animation-name', 'none')
+  await expect(states.last()).toHaveCSS('color', 'rgb(166, 62, 50)')
+  await expect(states.last()).toContainText('处理失败')
+})

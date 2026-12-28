@@ -20,6 +20,7 @@ export const test = base.extend<{ workspace: void }>({
             enabled?: boolean | null
             clear?: boolean
             nickname?: string
+            provider?: Worker['provider']
             progress: { onmessage: (phase: string) => void }
             command: JobCommand
             action: Action
@@ -29,6 +30,7 @@ export const test = base.extend<{ workspace: void }>({
             base: string
           },
         ) => {
+          if (command === 'choose_project') return 'sample\n\nREADME.md\nPreview content'
           if (command === 'pending_restore') return null
           const now = Math.floor(Date.now() / 1000)
           if (command === 'job_command') {
@@ -83,6 +85,7 @@ export const test = base.extend<{ workspace: void }>({
               { name: 'Codex CLI', supported: true, path: '/test/codex' },
               { name: 'Claude Code', supported: true, path: '/test/claude' },
               { name: 'CodeBuddy CLI', supported: true, path: '/test/codebuddy' },
+              { name: 'Antigravity CLI', supported: true, path: '/test/agy' },
               { name: 'Gemini CLI', supported: false, path: '/test/gemini' },
             ]
           }
@@ -104,6 +107,15 @@ export const test = base.extend<{ workspace: void }>({
             })
           }
           if (command === 'respond') {
+            localStorage.setItem(
+              'lastLocalFiles',
+              String('localFiles' in payload && payload.localFiles),
+            )
+            sessionStorage.setItem(
+              'last-worker',
+              JSON.stringify(payload.workers?.[0]?.provider ?? null),
+            )
+            sessionStorage.setItem('last-source', JSON.stringify(payload.provider ?? null))
             sessionStorage.setItem('request-name', payload.nickname ?? '')
             db.pending = db.pending?.filter((r) => r.lane !== 0)
             db.messages.push({
@@ -174,7 +186,11 @@ export const test = base.extend<{ workspace: void }>({
               status: '测试服务可用',
               limits: [{ remaining: 73, minutes: 300, reset: 1893456000 }],
               version: '',
-              models: ['local-model'],
+              models:
+                payload.provider?.type === 'antigravity'
+                  ? ['local-model', 'gemini-test-low', 'gemini-test-high']
+                  : ['local-model'],
+              efforts: { '': ['low', 'medium', 'high'], 'local-model': ['low', 'high'] },
             }
           if (command === 'save_key' || command === 'delete_key') {
             localStorage.setItem(command, payload.base)

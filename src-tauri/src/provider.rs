@@ -1,4 +1,5 @@
 //! Only user-selected, allowlisted providers can be invoked. Discovery never executes a file.
+mod antigravity;
 mod api;
 pub mod diagnostics;
 use diagnostics::Usage;
@@ -27,24 +28,68 @@ pub struct Tool {
     pub detected: bool,
     pub detail: String,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+    Ultra,
+    Persistent,
+}
+
+impl Effort {
+    fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Provider {
+    Antigravity {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
+        path: String,
+        model: Option<String>,
+    },
     #[serde(rename = "codebuddy")]
     CodeBuddy {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
         path: String,
         model: Option<String>,
     },
     Claude {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
         path: String,
         model: Option<String>,
     },
     Codex {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
         path: String,
         model: Option<String>,
     },
     #[serde(rename = "openai")]
     OpenAI {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
         base: String,
         model: String,
     },
@@ -56,6 +101,13 @@ pub enum Provider {
 impl Provider {
     pub fn label(&self) -> String {
         match self {
+            Self::Antigravity { model, .. } => format!(
+                "Antigravity CLI · {}",
+                model
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("默认模型")
+            ),
             Self::CodeBuddy { model, .. } => format!(
                 "CodeBuddy CLI · {}",
                 model
@@ -150,6 +202,7 @@ pub fn discover() -> Vec<Tool> {
         ("codex", "Codex CLI"),
         ("claude", "Claude Code"),
         ("codebuddy", "CodeBuddy CLI"),
+        ("agy", "Antigravity CLI"),
         ("gemini", "Gemini CLI"),
     ]
     .into_iter()
@@ -163,7 +216,7 @@ pub fn discover() -> Vec<Tool> {
                 detail: "未在本机找到".into(),
             };
         };
-        let supported = matches!(bin, "codex" | "codebuddy" | "claude")
+        let supported = matches!(bin, "codex" | "codebuddy" | "claude" | "agy")
             && (!cfg!(windows) || file.extension().is_some_and(|x| x == "exe"));
         Tool {
             name: name.into(),
@@ -172,6 +225,8 @@ pub fn discover() -> Vec<Tool> {
             detected: true,
             detail: if supported && bin == "codebuddy" {
                 codebuddy::availability()
+            } else if supported && bin == "agy" {
+                "使用本机登录"
             } else if supported && bin == "claude" {
                 "Anthropic · 使用本机登录"
             } else if supported {
@@ -206,25 +261,55 @@ fn model_name(model: &str) -> Result<&str, String> {
 }
 pub fn answer(provider: Provider, request: &Request) -> Result<String, String> {
     diagnostics::record(provider, |provider, usage| match provider {
-        Provider::Claude { path, model } => claude::infer(
+        Provider::Antigravity {
+            path,
+            model,
+            effort,
+        } => antigravity::infer(
+            trusted(&path, "Antigravity CLI")?,
+            request,
+            model.as_deref(),
+            effort,
+            usage,
+        ),
+        Provider::Claude {
+            path,
+            model,
+            effort,
+        } => claude::infer(
             trusted(&path, "Claude Code")?,
             request,
             model.as_deref(),
+            effort,
             usage,
         ),
-        Provider::Codex { path, model } => {
-            codex(trusted(&path, "Codex CLI")?, request, model.as_deref())
-        }
-        Provider::CodeBuddy { path, model } => codebuddy::infer(
+        Provider::Codex {
+            path,
+            model,
+            effort,
+        } => codex(
+            trusted(&path, "Codex CLI")?,
+            request,
+            model.as_deref(),
+            effort,
+        ),
+        Provider::CodeBuddy {
+            path,
+            model,
+            effort,
+        } => codebuddy::infer(
             trusted(&path, "CodeBuddy CLI")?,
             request,
             model.as_deref(),
+            effort,
             usage,
         ),
         Provider::Ollama { model } => ollama(model_name(&model)?, request, 11434, usage),
-        Provider::OpenAI { base, model } => {
-            api::completion(&base, model_name(&model)?, request, usage)
-        }
+        Provider::OpenAI {
+            base,
+            model,
+            effort,
+        } => api::completion(&base, model_name(&model)?, request, effort, usage),
     })
 }
 fn ollama(model: &str, request: &Request, port: u16, usage: &mut Usage) -> Result<String, String> {
@@ -279,7 +364,12 @@ const ARGS: &[&str] = &[
     "--output-schema",
     "plan.json",
 ];
-fn codex(path: &Path, request: &Request, model: Option<&str>) -> Result<String, String> {
+fn codex(
+    path: &Path,
+    request: &Request,
+    model: Option<&str>,
+    effort: Option<Effort>,
+) -> Result<String, String> {
     let tmp = tempfile::tempdir().map_err(|_| "无法创建对话临时目录。")?;
     let mut command = Command::new(path);
     #[cfg(windows)]
@@ -290,6 +380,11 @@ fn codex(path: &Path, request: &Request, model: Option<&str>) -> Result<String, 
     fs::write(tmp.path().join("plan.json"), request.schema.to_string())
         .map_err(|_| "无法保存响应格式。")?;
     command.args(ARGS);
+    if let Some(level) = effort {
+        command
+            .arg("-c")
+            .arg(format!("model_reasoning_effort=\"{}\"", level.key()));
+    }
     if let Some(model) = model.filter(|m| !m.is_empty()) {
         command.arg("--model").arg(model_name(model)?);
     }
@@ -335,6 +430,7 @@ mod tests {
     fn no_unregistered_path() {
         assert!(answer(
             Provider::Codex {
+                effort: None,
                 path: "untrusted".into(),
                 model: None
             },
@@ -353,6 +449,16 @@ mod tests {
         assert_eq!(find(&[tmp.path().into()], "codex"), Some(file))
     }
     #[test]
+    fn default_effort_preserves_saved_provider_and_job_binding() {
+        let saved = r#"{"type":"codex","path":"/test","model":null}"#;
+        let p: Provider = serde_json::from_str(saved).unwrap();
+        assert_eq!(serde_json::to_string(&p).unwrap(), saved);
+        assert!(serde_json::from_str::<Provider>(
+            r#"{"type":"codex","path":"/test","effort":"invalid"}"#
+        )
+        .is_err());
+    }
+    #[test]
     fn refuses_unknown_provider() {
         assert!(serde_json::from_str::<Provider>(r#"{"type":"shell","command":"x"}"#).is_err())
     }
@@ -364,12 +470,18 @@ mod tests {
         let file = tmp.path().join("mock");
         fs::write(
             &file,
-            "#!/bin/sh\ncat >/dev/null\nprintf 'mock reply' > answer.txt\n",
+            "#!/bin/sh\nprintf '%s' \"$*\" | grep -Fq 'model_reasoning_effort=\"high\"' || exit 2\ncat >/dev/null\nprintf 'mock reply'  > answer.txt\n",
         )
         .unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(
-            codex(&file, &Request::new(&json!({"content":"test"})), None).unwrap(),
+            codex(
+                &file,
+                &Request::new(&json!({"content":"test"})),
+                None,
+                Some(Effort::High)
+            )
+            .unwrap(),
             "mock reply"
         )
     }
@@ -389,15 +501,23 @@ fn live_cli() {
         .find(|t| t.supported && t.name == name)
         .expect("not discovered");
     let p = match name.as_str() {
+        "Antigravity CLI" => Provider::Antigravity {
+            effort: None,
+            path: tool.path,
+            model: None,
+        },
         "Codex CLI" => Provider::Codex {
+            effort: None,
             path: tool.path,
             model: None,
         },
         "CodeBuddy CLI" => Provider::CodeBuddy {
+            effort: None,
             path: tool.path,
             model: None,
         },
         "Claude Code" => Provider::Claude {
+            effort: None,
             path: tool.path,
             model: None,
         },
@@ -430,6 +550,7 @@ fn live_limits() {
         .find(|t| t.supported && t.name == "Codex CLI")
         .unwrap();
     let r = probe(Provider::Codex {
+        effort: None,
         path: tool.path,
         model: None,
     })
@@ -445,9 +566,26 @@ fn live_model_catalogs() {
     for tool in discover().into_iter().filter(|t| t.supported) {
         let path = tool.path;
         let p = match tool.name.as_str() {
-            "Codex CLI" => Provider::Codex { path, model: None },
-            "Claude Code" => Provider::Claude { path, model: None },
-            "CodeBuddy CLI" => Provider::CodeBuddy { path, model: None },
+            "Antigravity CLI" => Provider::Antigravity {
+                effort: None,
+                path,
+                model: None,
+            },
+            "Codex CLI" => Provider::Codex {
+                effort: None,
+                path,
+                model: None,
+            },
+            "Claude Code" => Provider::Claude {
+                effort: None,
+                path,
+                model: None,
+            },
+            "CodeBuddy CLI" => Provider::CodeBuddy {
+                effort: None,
+                path,
+                model: None,
+            },
             _ => continue,
         };
         let report = catalog(p).expect("CLI model catalog");

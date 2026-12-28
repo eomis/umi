@@ -24,6 +24,8 @@ pub enum Error {
     MemoryDuplicate,
     #[error("请检查内容长度和填写格式。")]
     Invalid,
+    #[error("没能确认日程时间，未保存更改。请写明日期和时间后重试。")]
+    Schedule,
     #[error("记录已变化，未覆盖新内容。请刷新后再试。")]
     Conflict,
     #[error("此消息已有关联事项。")]
@@ -63,6 +65,7 @@ pub enum Action {
     },
     Create {
         title: String,
+        status: Option<String>,
         source: Option<i64>,
         space: Option<i64>,
         description: Option<String>,
@@ -637,6 +640,7 @@ impl Store {
             }
             Action::Create {
                 title,
+                status,
                 source,
                 description,
                 space,
@@ -655,7 +659,11 @@ impl Store {
                 if !description.is_empty() {
                     validate(&description, 8000)?;
                 }
-                tx.execute("INSERT INTO tasks(title,status,source,description,space,parent) VALUES(?,'mine',?,?,nullif(?,0),?)",params![validate(&title,180)?,source,description,space,parent])?;
+                let status = status.as_deref().unwrap_or("mine");
+                if !matches!(status, "mine" | "waiting" | "active" | "done") {
+                    return Err(Error::Invalid);
+                }
+                tx.execute("INSERT INTO tasks(title,status,source,description,space,parent) VALUES(?,?,?,?,nullif(?,0),?)",params![validate(&title,180)?,status,source,description,space,parent])?;
                 let id = tx.last_insert_rowid();
                 history(&tx, id)?;
                 id

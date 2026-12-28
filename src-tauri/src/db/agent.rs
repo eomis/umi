@@ -46,6 +46,8 @@ struct Decision {
     title: String,
     description: String,
     reply: String,
+    #[serde(default)]
+    report: String,
     memory: String,
     #[serde(default, rename = "memoryBasis")]
     memory_basis: String,
@@ -152,6 +154,7 @@ impl Drop for Permit<'_> {
     }
 }
 pub struct Draft {
+    pub summary: Option<String>,
     pub title: String,
     pub body: String,
     pub source: String,
@@ -402,11 +405,21 @@ impl Store {
                 );
             }
             snapshot.context["learning"] = json!(w.learning && matches!(input, Input::Chat(_)));
+            // Relative dates belong to the message, including after a midnight retry.
+            let (table, id) = match input {
+                Input::Chat(id) => ("messages", id),
+                Input::Comment { id, .. } => ("comments", id),
+            };
             snapshot.context["localTime"] = json!(self
                 .lock()
                 .map_err(|e| e.to_string())?
-                .query_row("SELECT datetime('now','localtime')", [], |r| r
-                    .get::<_, String>(0))
+                .query_row(
+                    &format!(
+                        "SELECT datetime(created,'unixepoch','localtime') FROM {table} WHERE id=?"
+                    ),
+                    [id],
+                    |r| r.get::<_, String>(0)
+                )
                 .map_err(|_| "本机时间不可用")?);
             {
                 let today = &snapshot.context["localTime"].as_str().unwrap_or_default()[..10];
@@ -473,8 +486,8 @@ impl Store {
             )
             .map_err(|e| e.to_string())
         })();
-        if result.is_err() {
-            let _ = self.fail_run(lease);
+        if let Err(reason) = &result {
+            let _ = self.fail_run(lease, reason);
         }
         result
     }
@@ -631,21 +644,30 @@ impl Store {
                 history(&tx, task)?;
                 trace.push_str(&format!(" → {}", draft.source));
 
-                reply = format!(
-                    "已将《{}》存入事项资料。\n{}{}",
-                    title,
-                    short(body, 200),
-                    if body.chars().count() > 200 {
-                        "…"
-                    } else {
-                        ""
-                    }
-                );
+                reply = draft
+                    .summary
+                    .filter(|text| {
+                        !actions::unverified(text) && text != body && text.chars().count() <= 400
+                    })
+                    .unwrap_or_else(|| format!("已将《{title}》存入事项资料。"));
             }
 
             "none" | "clarify" => {
                 if source != selection::SOURCE && actions::unverified(&reply) {
                     reply = "没有可核对的执行记录，本次仅保存了原文。".into();
+                } else if p.action == "none" && !p.report.trim().is_empty() {
+                    // Only the input's own scope may receive an attachment. The
+                    // model cannot pick a task, filename or destination here.
+                    let title = validate(&p.title, 180).unwrap_or("Markdown");
+                    let body = validate(&p.report, 64000)?;
+                    tx.execute(
+                        "INSERT INTO docs(title,body,kind,task) VALUES(?,?,'文档',?)",
+                        params![title, body, linked],
+                    )?;
+                    document = Some(tx.last_insert_rowid());
+                    if reply.is_empty() || reply == body {
+                        reply = format!("《{title}》");
+                    }
                 }
             }
             "schedule" if !tentative => {
@@ -697,7 +719,7 @@ impl Store {
                         history(&tx, t.id)?;
                         change = Some((t.id, t.revision + 1, Some(&t.description)));
                         reply = format!("已更新「{}」", t.title);
-                        if !p.description.is_empty() {
+                        if !p.description.is_empty() && p.description.chars().count() <= 120 {
                             reply.push_str(&format!("\n{}", p.description))
                         }
                     } else {
@@ -710,34 +732,51 @@ impl Store {
             _ => return Err(Error::Invalid),
         }
         let mut date_id = None;
+        // A dated task may carry its own calendar time without a separate reminder verb.
+        let timed_task = if p.action == "create" && change.is_some() {
+            actions::task_time(&tx, &raw, &s.context["localTime"])?
+        } else {
+            None
+        };
+        if let Some((day, time)) = &timed_task {
+            if (!p.day.is_empty() && p.day != *day) || (!p.time.is_empty() && p.time != *time) {
+                return Err(Error::Schedule);
+            }
+            p.day.clone_from(day);
+            p.time.clone_from(time);
+            if p.kind.is_empty() {
+                p.kind = "日程".into();
+            }
+        }
         if (p.action == "schedule" && !tentative
             || change.is_some()
             || (p.action == "delegate" && document.is_some()))
             && (!p.day.is_empty() || !p.time.is_empty() || p.action == "schedule")
         {
             if p.status == "done"
-                || !matches_any(
-                    &raw,
-                    &[
-                        "安排",
-                        "提醒",
-                        "跟进",
-                        "日程",
-                        "截止",
-                        "到期",
-                        "定时",
-                        "排期",
-                        "remind",
-                        "schedule",
-                        "follow up",
-                        "follow-up",
-                        "deadline",
-                        "due ",
-                        "calendar",
-                    ],
-                )
+                || (timed_task.is_none()
+                    && !matches_any(
+                        &raw,
+                        &[
+                            "安排",
+                            "提醒",
+                            "跟进",
+                            "日程",
+                            "截止",
+                            "到期",
+                            "定时",
+                            "排期",
+                            "remind",
+                            "schedule",
+                            "follow up",
+                            "follow-up",
+                            "deadline",
+                            "due ",
+                            "calendar",
+                        ],
+                    ))
             {
-                return Err(Error::Invalid);
+                return Err(Error::Schedule);
             }
             let (date, notice) = actions::schedule(&tx, &p, linked)?;
             date_id = date;
@@ -778,6 +817,7 @@ impl Store {
             Some((_, v, None)) => (v, None, "新建事项"),
             None if date_id.is_some() && document.is_none() => (0, None, "安排日程"),
             None if overview => (0, None, "待办概览"),
+            None if document.is_some() && linked.is_none() => (0, None, "生成对话资料"),
             None if document.is_some() => (0, None, "生成事项资料"),
             None if reply.is_empty() => (0, None, "仅记录"),
             None => (0, None, "回复，未修改事项"),
@@ -809,7 +849,7 @@ impl Store {
                 params![linked, validate(&reply, 8000)?, receipt],
             )?;
         }
-        if document.is_some() && message.is_some() {
+        if document.is_some() && message.is_some() && linked.is_some() {
             tx.execute(
                 "INSERT INTO comments(role,task,body,receipt) VALUES('assistant',?,?,?)",
                 params![linked, short(&reply, 8000), receipt],

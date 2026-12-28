@@ -2,8 +2,8 @@ import { tr } from './i18n'
 import { computed, onScopeDispose, shallowReactive, watch, type Ref } from 'vue'
 import type { Workspace } from './domain'
 
-export type Motion = 'idle' | 'thinking' | 'working' | 'done'
-export type AgentPhase = 'thinking' | 'inspecting' | 'delegating'
+import type { Motion } from './ui/soft'
+export type AgentPhase = 'thinking' | 'inspecting' | 'readingLocal' | 'delegating'
 interface Activity {
   motion: Motion
   label: string
@@ -16,8 +16,14 @@ const phases: Record<AgentPhase, Pick<Activity, 'motion' | 'label'>> = {
       return tr('thinking')
     },
   },
+  readingLocal: {
+    motion: 'reading',
+    get label() {
+      return tr('readingLocal')
+    },
+  },
   inspecting: {
-    motion: 'working',
+    motion: 'reading',
     get label() {
       return tr('readingTask')
     },
@@ -41,18 +47,18 @@ export function useActivity(data: Ref<Workspace>) {
     timers.delete(lane)
     nods.delete(lane)
   }
-  function nod(lane: number) {
+  function reaction(lane: number, success = true) {
     clear(lane)
     nods.set(lane, {
       lane,
-      motion: 'done',
+      motion: success ? 'done' : 'blocked',
       get label() {
-        return tr('completed')
+        return success ? tr('completed') : tr('failedAlt')
       },
     })
     timers.set(
       lane,
-      setTimeout(() => clear(lane), 600),
+      setTimeout(() => clear(lane), success ? 1300 : 1800),
     )
   }
   function start(lane: number, input: number) {
@@ -75,7 +81,7 @@ export function useActivity(data: Ref<Workspace>) {
       finish(success: boolean) {
         if (calls.get(lane)?.token !== token) return
         calls.delete(lane)
-        if (success) nod(lane)
+        reaction(lane, success)
       },
     }
   }
@@ -91,7 +97,11 @@ export function useActivity(data: Ref<Workspace>) {
       const open = new Set(
         prior.filter((j) => j.state !== 'succeeded' && j.state !== 'cancelled').map((j) => j.id),
       )
-      for (const j of jobs) if (j.state === 'succeeded' && open.has(j.id)) nod(j.task)
+      for (const j of jobs) {
+        if (j.state === 'succeeded' && open.has(j.id)) reaction(j.task)
+        if (j.state === 'failed' && prior.some((old) => old.id === j.id && old.state === 'running'))
+          reaction(j.task, false)
+      }
     },
   )
   const running = computed(() => data.value.jobs?.filter((j) => j.state === 'running') ?? [])
@@ -102,10 +112,19 @@ export function useActivity(data: Ref<Workspace>) {
       return tr('creatingFile')
     },
   })
+  const prepared = computed(
+    () => data.value.jobs?.filter((j) => j.state === 'prepared' && !!j.reason) ?? [],
+  )
+  function waiting(lane?: number): Activity | undefined {
+    const job = prepared.value.find((j) => lane === undefined || j.task === lane)
+    return job ? { lane: job.task, motion: 'waiting', label: tr('needsReview') } : undefined
+  }
   function forLane(lane: number): Activity | undefined {
     return (
       calls.get(lane) ??
-      (running.value.some((j) => j.task === lane) ? scheduled(lane) : nods.get(lane))
+      (running.value.some((j) => j.task === lane)
+        ? scheduled(lane)
+        : (nods.get(lane) ?? waiting(lane)))
     )
   }
   const overall = computed<Activity | undefined>(() => {
@@ -113,7 +132,7 @@ export function useActivity(data: Ref<Workspace>) {
     return (
       calls.get(0) ??
       calls.values().next().value ??
-      (job ? scheduled(job.task) : (nods.get(0) ?? nods.values().next().value))
+      (job ? scheduled(job.task) : (nods.get(0) ?? nods.values().next().value ?? waiting()))
     )
   })
   onScopeDispose(() => {

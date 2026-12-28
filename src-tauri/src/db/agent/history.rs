@@ -64,10 +64,52 @@ pub(super) fn latest_task(w: &Workspace) -> Option<i64> {
     None
 }
 
+// A follow-up can refer to the immediately preceding global report or a
+// specific quoted one. Never promote a different task's file into global chat.
+fn previous_report<'a>(
+    messages: &[Message],
+    ctx: &Value,
+    w: &'a Workspace,
+    retired: &HashSet<i64>,
+) -> Option<&'a Document> {
+    if !ctx["scope"].is_null() {
+        return None;
+    }
+    let input = ctx["input"].as_str()?;
+    let source = if let Some((_, quote)) = input.split_once("\n\n引用资料《消息 #") {
+        let (id, _) = quote.split_once(" · umi》\n")?;
+        let id = id.parse::<i64>().ok()?;
+        messages.iter().find(|m| m.id == id)?
+    } else {
+        if input.contains("\n\n引用资料《") {
+            return None;
+        }
+        // Treat the latest result as part of the last turn, in any language.
+        // Older documents require an explicit reference.
+        messages.last()?
+    };
+    if source.role != "assistant" || source.task.is_some() || !visible(source, retired) {
+        return None;
+    }
+    let doc = source.run.as_ref()?.document?;
+    w.docs
+        .iter()
+        .find(|d| d.id == doc && d.task.is_none() && !d.image)
+}
 pub(super) fn attach(ctx: &mut Value, w: &Workspace, room: Budget) {
     let retired = w.retired.iter().copied().collect::<HashSet<_>>();
     let scope = ctx["scope"].as_i64();
     let messages = &w.messages[..w.messages.len() - 1];
+    let mut room = room;
+    if let Some(doc) = previous_report(messages, ctx, w, &retired) {
+        let excerpt = room.portion(1, 2).excerpt(&doc.body);
+        let draft = json!({"title":doc.title,"body":excerpt,"truncated":excerpt!=doc.body});
+        let encoded = draft.to_string();
+        if room.fits(&encoded) {
+            room = room.minus(&encoded);
+            ctx["previousReport"] = draft;
+        }
+    }
     // A scoped input cannot import a global turn via its reply, or vice versa.
     // An undone or retired reply also removes its source from retrieval.
     let excluded = messages

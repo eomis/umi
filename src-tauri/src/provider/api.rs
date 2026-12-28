@@ -94,17 +94,19 @@ pub(super) fn completion(
     base: &str,
     model: &str,
     request: &Request,
+    effort: Option<super::Effort>,
     usage: &mut Usage,
 ) -> Result<String, String> {
     let base = endpoint(base)?;
     let key = token(&base)?;
-    complete_at(&base, &key, model, request, usage)
+    complete_at(&base, &key, model, request, effort, usage)
 }
 fn complete_at(
     base: &str,
     key: &str,
     model: &str,
     request: &Request,
+    effort: Option<super::Effort>,
     usage: &mut Usage,
 ) -> Result<String, String> {
     let chat = request.messages();
@@ -112,7 +114,11 @@ fn complete_at(
     if !key.is_empty() {
         req = req.header("Authorization", format!("Bearer {key}"))
     }
-    let data=read(req.send_json(json!({"model":model,"messages":chat,"response_format":{"type":"json_object"},"stream":false})))?;
+    let mut body = json!({"model":model,"messages":chat,"response_format":{"type":"json_object"},"stream":false});
+    if let Some(level) = effort {
+        body["reasoning_effort"] = json!(level);
+    }
+    let data = read(req.send_json(body))?;
     parse_completion(data, usage)
 }
 fn parse_completion(data: Value, usage: &mut Usage) -> Result<String, String> {
@@ -245,6 +251,7 @@ mod tests {
             &store,
             Input::Chat(id),
             Provider::OpenAI {
+                effort: None,
                 base,
                 model: "local-fixture".into(),
             },
@@ -290,6 +297,7 @@ mod tests {
             reader.read_exact(&mut buf).unwrap();
             let data: Value = serde_json::from_slice(&buf).unwrap();
             assert_eq!(data["response_format"]["type"], "json_object");
+            assert_eq!(data["reasoning_effort"], "high");
             assert_eq!(data["messages"][1]["content"], r#"{"input":"test"}"#);
             let response = json!({"usage":{"prompt_tokens":3,"completion_tokens":5},"choices":[{"message":{"content":"received"}}]}).to_string();
             write!(client,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",response.len(),response).unwrap();
@@ -300,6 +308,7 @@ mod tests {
             "fixture",
             "llm",
             &Request::new(&json!({"input":"test"})),
+            Some(crate::provider::Effort::High),
             &mut usage,
         );
         server.join().unwrap();
