@@ -1,16 +1,20 @@
 mod pi;
 mod scheduler;
 use scheduler::{job_command, sync_scheduler};
+mod updates;
 mod upgrade;
 pub use pi::worker_mode;
 mod context;
 mod db;
+mod desktop;
 mod harness;
 mod provider;
 mod team;
-use db::{Action, Store, Workspace};
+mod tools;
+use db::{backup, Action, Store, Workspace};
 use std::sync::Arc;
 use tauri::{Manager, State};
+use tools::tool_command;
 type Db = Arc<Store>;
 type Progress = tauri::ipc::Channel<harness::Phase>;
 
@@ -20,6 +24,61 @@ async fn workspace(db: State<'_, Db>) -> Result<Workspace, String> {
     tauri::async_runtime::spawn_blocking(move || store.read().map_err(|e| e.to_string()))
         .await
         .map_err(|_| "读取记录失败。".to_string())?
+}
+#[tauri::command]
+async fn attachment(db: State<'_, Db>, id: i64) -> Result<String, String> {
+    let store = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.attachment(id).map_err(|_| "attachment".to_string())
+    })
+    .await
+    .map_err(|_| "attachment".to_string())?
+}
+#[tauri::command]
+fn export_calendar(app: tauri::AppHandle, calendar: String) -> Result<String, String> {
+    if !calendar.starts_with("BEGIN:VCALENDAR\r\n")
+        || !calendar.ends_with("END:VCALENDAR\r\n")
+        || calendar.len() > 16000000
+    {
+        return Err("calendar".into());
+    }
+    let dir = app.path().download_dir().map_err(|_| "downloads")?;
+    write_calendar(&dir, &calendar)
+}
+
+fn write_calendar(dir: &std::path::Path, calendar: &str) -> Result<String, String> {
+    use std::io::Write;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".umi-")
+        .tempfile_in(dir)
+        .map_err(|_| "downloads")?;
+    temp.write_all(calendar.as_bytes())
+        .and_then(|_| temp.as_file().sync_all())
+        .map_err(|_| "downloads")?;
+    for n in 1..=10000 {
+        let name = format!("UMI-{n}.ics");
+        match temp.persist_noclobber(dir.join(&name)) {
+            Ok(_) => return Ok(name),
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => temp = e.file,
+            Err(_) => break,
+        }
+    }
+    Err("downloads".into())
+}
+#[test]
+fn export_keeps_existing_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("UMI-1.ics"), "existing").unwrap();
+    let name = write_calendar(dir.path(), "local").unwrap();
+    assert_eq!(name, "UMI-2.ics");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("UMI-1.ics")).unwrap(),
+        "existing"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(name)).unwrap(),
+        "local"
+    );
 }
 #[tauri::command]
 async fn pending(db: State<'_, Db>) -> Result<Vec<db::Pending>, String> {
@@ -145,13 +204,14 @@ async fn delete_key(base: String) -> Result<(), String> {
 }
 pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
+        .on_window_event(desktop::window_event)
         .setup(move |app| {
             let upgrade = storage.is_none();
             let folder = match storage {
                 Some(path) => path,
                 None => app.path().app_data_dir()?,
             };
-            std::fs::create_dir_all(&folder)?;
+            upgrade::data_directory(&folder)?;
             let owner = std::fs::OpenOptions::new()
                 .create(true)
                 .truncate(false)
@@ -169,21 +229,42 @@ pub fn builder(storage: Option<std::path::PathBuf>) -> tauri::Builder<tauri::Wry
             store.recover()?;
             let db = Arc::new(store);
             app.manage(scheduler::start(db.clone())?);
+            app.manage(backup::Backups::new(db.clone(), folder.clone()));
+            app.manage(tools::Tools::new(db.clone())?);
             app.manage(db);
+            desktop::setup(app.handle(), &folder, upgrade);
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            backup::export_backup,
+            backup::inspect_backup,
+            backup::prepare_restore,
+            backup::commit_restore,
+            backup::pending_restore,
+            backup::cancel_restore,
+            backup::show_backups,
+            desktop::desktop_bind,
+            desktop::desktop_tray,
+            desktop::desktop_shortcut,
+            desktop::desktop_notifications,
+            desktop::desktop_schedule,
+            tool_command,
             job_command,
             sync_scheduler,
+            updates::check_update,
+            updates::download_update,
             workspace,
             pending,
             review_due,
+            attachment,
+            export_calendar,
             apply,
             discover,
             respond,
             respond_comment,
             probe,
+            provider::diagnostics::model_history,
             save_key,
             delete_key
         ])
@@ -192,5 +273,8 @@ pub fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 pub fn run() {
-    builder(None).run(context()).expect("UMI 启动失败")
+    builder(None)
+        .build(context())
+        .expect("UMI 启动失败")
+        .run(desktop::run_event)
 }

@@ -28,7 +28,9 @@ import {
 import { workspace } from './workspace'
 import { desktop, type QuotaWindow } from './native'
 import { matches, cliProvider } from './providers'
+import ModelHistory from './ModelHistory.vue'
 import MemorySettings from './MemorySettings.vue'
+import DataSettings from './DataSettings.vue'
 import Agents from './Agents.vue'
 import { profile, avatar, sources, workers, example } from './prefs'
 import Dialog from './ui/Dialog.vue'
@@ -190,6 +192,7 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
   testing.value = true
   fault.value = ''
   result.value = ''
+  if (mode === 'probe' && 'path' in p) delete checks[p.path]
   try {
     if (mode === 'remove') {
       if (!old) return
@@ -202,6 +205,7 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
     }
     if (!valid.value) return
     if (mode === 'probe') {
+      if (!('path' in p)) models.value = []
       if (keyInput.value?.value) {
         fault.value = tr('saveTheKeyBeforeTestingTheConnection')
         return
@@ -211,7 +215,15 @@ async function configure(mode: 'save' | 'probe' | 'remove') {
       const response = await desktop.probe(p)
       result.value = [localize(response.status), response.version].filter(Boolean).join(' · ')
       if ('path' in p) showCheck(p.path, response)
-      if (response.models.length) {
+      if (!('path' in p)) {
+        result.value = [
+          tr('catalogChecked'),
+          p.model && (response.models.includes(p.model) ? tr('listedId') : tr('unlistedId')),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      }
+      if (!('path' in p) || response.models.length) {
         models.value = response.models
         bundled.value = false
       }
@@ -247,17 +259,28 @@ function showCheck(path: string, r: { status: string; limits?: QuotaWindow[] }) 
   const rows = r.limits ?? []
   checks[path] = {
     busy: false,
-    label: localize(r.status) + (rows.length ? '' : tr('usageUnavailable')),
+    label:
+      localize(r.status) +
+      (rows.length || !tools.value.some((t) => t.path === path && t.name === 'Codex CLI')
+        ? ''
+        : tr('usageUnavailable')),
     rows,
   }
 }
 async function checkQuota(t: Tool) {
   if (checks[t.path]?.busy) return
   checks[t.path] = { busy: true, label: '', rows: [] }
+  const pending = checks[t.path]
   try {
-    showCheck(t.path, await desktop.probe(toolSource(t)))
-  } catch {
-    checks[t.path] = { busy: false, label: tr('checkUnavailable'), rows: [] }
+    const result = await desktop.probe(toolSource(t))
+    if (pending === checks[t.path]) showCheck(t.path, result)
+  } catch (e) {
+    if (pending !== checks[t.path]) return
+    checks[t.path] = {
+      busy: false,
+      label: typeof e === 'string' ? localize(e) : tr('checkUnavailable'),
+      rows: [],
+    }
   }
 }
 const avatarInput = ref<HTMLInputElement>()
@@ -441,6 +464,7 @@ function editName() {
           </div>
         </div>
         <p class="pref-note">{{ tr('clisUseYourLocalSignInAnd') }}</p>
+        <ModelHistory />
         <button class="pref-route" @click="emit('navigate', 'auth')">
           <ShieldCheck :size="15" />{{ tr('whatTheModelCanAccess') }}<ChevronRight :size="14" />
         </button>
@@ -521,6 +545,7 @@ function editName() {
       </div>
       <h3 class="pref-section">{{ tr('localStorage') }}</h3>
       <p class="pref-note">{{ tr('theLocalDatabaseHasNoExtraEncryption') }}</p>
+      <DataSettings v-if="!example" />
     </template>
     <Agents v-else @connect="emit('navigate', 'model')" />
   </section>
@@ -633,6 +658,7 @@ function editName() {
             :placeholder="cli ? tr('enterAModelIdAlt') : tr('enterANameOrTestTheConnection')"
         /></label>
         <datalist id="models"><option v-for="m in models" :key="m" :value="m" /></datalist>
+        <small>{{ cli ? tr('cliCheckScope') : tr('catalogScope') }}</small>
         <div class="line">
           <button
             type="button"

@@ -4,6 +4,8 @@ import { ref } from 'vue'
 import { Link2 } from '@lucide/vue'
 import { workspace } from './workspace'
 import { dayKey, type Material, type CalendarEntry } from './domain'
+import Preview from './Preview.vue'
+import { formats, readAttachment } from './library'
 import Dialog from './ui/Dialog.vue'
 const props = defineProps<{
   kind: 'date' | 'document'
@@ -21,7 +23,32 @@ const title = ref(props.entry?.title || ''),
   category = ref(props.entry?.kind || (schedule ? '日程' : '文档')),
   body = ref(''),
   confirm = ref(false)
+const image = ref<string>(),
+  fileError = ref(''),
+  loading = ref(false),
+  filename = ref('')
+async function attach(e: Event) {
+  const input = e.target as HTMLInputElement,
+    file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  loading.value = true
+  fileError.value = ''
+  try {
+    const result = await readAttachment(file)
+    if (!title.value || title.value === filename.value) title.value = file.name.slice(0, 140)
+    filename.value = file.name.slice(0, 140)
+    body.value = result.body
+    category.value = result.category
+    image.value = result.image
+  } catch {
+    fileError.value = tr('badAttachment')
+  } finally {
+    loading.value = false
+  }
+}
 async function save(remove = false) {
+  if (loading.value || fileError.value) return
   if (remove && !confirm.value) {
     confirm.value = true
     return
@@ -32,7 +59,7 @@ async function save(remove = false) {
       ? { kind: 'remove', entity: 'date', id: original.id }
       : schedule
         ? { kind: 'date', ...base, id: original?.id || undefined, day: day.value, time: time.value }
-        : { kind: 'document', ...base, body: body.value },
+        : { kind: 'document', ...base, body: body.value, image: image.value },
   )
   if (id !== undefined) emit('close')
 }
@@ -45,8 +72,7 @@ async function save(remove = false) {
     @close="emit('close')"
   >
     <div class="dbody">
-      <small>{{ label(entry.kind) }}</small>
-      <p class="paper">{{ entry.body }}</p>
+      <Preview :entry="entry" :key="entry.id" />
     </div>
     <footer v-if="entry.task" class="dfoot">
       <button class="btn" @click="emit('open', entry.task)">
@@ -75,17 +101,35 @@ async function save(remove = false) {
           <label>{{ tr('date') }}<input type="date" v-model="day" required /></label
           ><label>{{ tr('time') }}<input type="time" v-model="time" required /></label>
         </div>
-        <label v-else
-          >{{ tr('content')
-          }}<textarea
-            v-model="body"
-            required
-            rows="6"
-            maxlength="32000"
-            :placeholder="tr('pasteTextOrALink')"
+        <template v-else>
+          <label
+            >{{ tr('attachLocal')
+            }}<input type="file" :accept="formats" :disabled="loading || writing" @change="attach"
+          /></label>
+          <small>{{ tr('attachmentHelp') }}</small>
+          <div v-if="fileError" role="alert" class="error">
+            {{ fileError }}
+            <button type="button" class="ghost" @click="fileError = ''">
+              {{ tr('dismissNote') }}
+            </button>
+          </div>
+          <img
+            v-if="image"
+            :src="image"
+            :alt="title"
+            style="max-width: 100%; max-height: 180px; object-fit: contain"
           />
-        </label>
-        <label
+          <label v-else
+            >{{ tr('content')
+            }}<textarea
+              v-model="body"
+              required
+              rows="6"
+              maxlength="200000"
+              :placeholder="tr('pasteTextOrALink')"
+            />
+          </label> </template
+        ><label
           >{{ tr('type')
           }}<select v-model="category">
             <option
@@ -126,7 +170,9 @@ async function save(remove = false) {
         <button type="button" class="btn" @click="emit('close')">{{ tr('cancel') }}</button><button
           type="submit"
           class="primary"
-          :disabled="writing || !title.trim() || (!schedule && !body.trim())"
+          :disabled="
+            !!fileError || loading || writing || !title.trim() || (!schedule && !body.trim())
+          "
         >
           {{ tr('save') }}
         </button>

@@ -10,6 +10,51 @@ const IMPORT_MARK: &str = ".imported-v6";
 static CREDENTIAL_NAMESPACE: OnceLock<String> = OnceLock::new();
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+pub fn data_directory(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(folder)?;
+    // Reject redirection of the database, its recovery files or the process lock.
+    for name in [
+        "",
+        "umi.lock",
+        "umi.sqlite3",
+        "umi.sqlite3-wal",
+        "umi.sqlite3-shm",
+        "umi.sqlite3-journal",
+    ] {
+        let path = if name.is_empty() {
+            folder.to_path_buf()
+        } else {
+            folder.join(name)
+        };
+        let metadata = match path.symlink_metadata() {
+            Ok(info) => info,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !name.is_empty() => continue,
+            Err(error) => return Err(error),
+        };
+        if !(if name.is_empty() {
+            metadata.is_dir()
+        } else {
+            metadata.is_file()
+        }) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if metadata.file_attributes() & 0x400 != 0 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn credentials() -> &'static str {
     CREDENTIAL_NAMESPACE
         .get()
@@ -50,13 +95,17 @@ fn import(folder: &Path, web: impl FnOnce() -> Result<()>) -> Result<()> {
 
 fn backup_before_upgrade(folder: &Path) -> Result<()> {
     let db = folder.join("umi.sqlite3");
-    let dst = folder.join("umi-before-v8.sqlite3");
-    if !db.try_exists()? || dst.try_exists()? {
+    if !db.try_exists()? {
         return Ok(());
     }
     let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if (1..8).contains(&version) {
+    let dst = folder.join(if version < 8 {
+        "umi-before-v8.sqlite3"
+    } else {
+        "umi-before-v9.sqlite3"
+    });
+    if (1..crate::db::SCHEMA).contains(&version) && !dst.try_exists()? {
         let tmp = tempfile::NamedTempFile::new_in(folder)?.into_temp_path();
         conn.backup(rusqlite::MAIN_DB, &tmp, None)?;
         tmp.persist_noclobber(dst)?;
@@ -163,6 +212,33 @@ fn leveldb(old: &Path, new: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn private_new_data_directory_refuses_redirected_database() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("profile");
+        data_directory(&dir).unwrap();
+        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        symlink(root.path().join("external"), dir.join("umi.sqlite3")).unwrap();
+        assert!(data_directory(&dir).is_err());
+    }
+    #[test]
+    fn v8_upgrade_keeps_a_separate_original_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("umi.sqlite3");
+        let store = Connection::open(path).unwrap();
+        store
+            .execute_batch("PRAGMA user_version=8; CREATE TABLE fixture(x INTEGER);")
+            .unwrap();
+        backup_before_upgrade(tmp.path()).unwrap();
+        let copy = Connection::open(tmp.path().join("umi-before-v9.sqlite3")).unwrap();
+        assert_eq!(
+            copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            8
+        );
+    }
     #[test]
     fn upgrade_backup_preserves_previous_db() {
         let tmp = tempfile::tempdir().unwrap();

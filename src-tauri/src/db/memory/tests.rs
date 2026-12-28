@@ -391,3 +391,85 @@ fn explicit_rejection_clears_pending_but_not_on_an_exception() {
     observe(&db, 0, "先给结论");
     assert!(db.read().unwrap().memories.is_empty());
 }
+
+#[test]
+fn automatic_conflicts_require_an_explicit_unique_correction() {
+    let db = Store::open(Path::new(":memory:")).unwrap();
+    db.run(chat(&db, "习惯周三不排会"), |_| {
+        Ok(proposal("周三不排会", "user", 0))
+    })
+    .unwrap();
+    let id = db.read().unwrap().memories[0].id;
+    for body in ["周三排会", "周三不排会。"] {
+        db.run(chat(&db, body), |_| Ok(proposal(body, "user", 0)))
+            .unwrap();
+    }
+    assert_eq!(db.read().unwrap().memories.len(), 1);
+    db.run(chat(&db, "周三不排会改为周三排会"), |_| {
+        Ok(proposal("周三排会", "user", id))
+    })
+    .unwrap();
+    assert_eq!(db.read().unwrap().memories[0].body, "周三排会");
+    db.apply(Action::Remove {
+        entity: "memory".into(),
+        id,
+    })
+    .unwrap();
+    db.run(chat(&db, "最近如何"), |ctx| {
+        assert!(!ctx.to_string().contains("周三"));
+        Ok(proposal("周三排会", "user", 0))
+    })
+    .unwrap();
+    db.run(chat(&db, "周三安排"), |_| {
+        Ok(proposal("周三排会", "user", 0))
+    })
+    .unwrap();
+    assert!(db.read().unwrap().memories.is_empty());
+}
+
+#[test]
+fn expired_and_same_day_observations_stay_out_of_history_after_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("db");
+    let db = Store::open(&path).unwrap();
+    let a = observe(&db, 8, "先给结论再说");
+    let b = observe(&db, 8, "先给结论再说");
+    db.lock()
+        .unwrap()
+        .execute(
+            "UPDATE observations SET day=date('now','localtime','-90 days')",
+            [],
+        )
+        .unwrap();
+    assert!(db.read().unwrap().retired.contains(&a));
+    drop(db);
+    let db = Store::open(&path).unwrap();
+    let w = db.read().unwrap();
+    assert!(w.patterns.is_empty() && w.retired.contains(&a) && w.retired.contains(&b));
+    db.run(chat(&db, "先给结论"), |ctx| {
+        assert!(!ctx.to_string().contains("先给结论再说"));
+        Ok(agent::empty_reply())
+    })
+    .unwrap();
+}
+
+#[test]
+fn explicit_learning_needs_current_unquoted_evidence_and_no_expiry() {
+    let db = Store::open(Path::new(":memory:")).unwrap();
+    for body in [
+        "请看\n\n引用资料《文档》\n以后先给结论",
+        "> 以后先给结论\n收到",
+        "本月先给结论",
+        "先给结论，有效期三天",
+    ] {
+        db.run(chat(&db, body), |_| {
+            Ok(
+                json!({"action":"none","task":0,"title":"","description":"","reply":"收到",
+            "memory":"先给结论","memoryCategory":"memory","memoryBasis":"explicit"})
+                .to_string(),
+            )
+        })
+        .unwrap();
+    }
+    assert!(db.read().unwrap().memories.is_empty());
+}

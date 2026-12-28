@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, label } from './i18n'
+import { tr, label, systemComment } from './i18n'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import {
   AtSign,
@@ -29,6 +29,7 @@ import {
   Pencil,
   Archive,
   History,
+  Wrench,
   RotateCcw,
 } from '@lucide/vue'
 import {
@@ -52,7 +53,8 @@ import UmiMark from './ui/UmiMark.vue'
 import StatusMark from './ui/StatusMark.vue'
 import SpaceLabel from './ui/SpaceLabel.vue'
 import Dialog from './ui/Dialog.vue'
-const props = defineProps<{ task: Task; whole: boolean; canBack: boolean }>()
+import TaskTools from './TaskTools.vue'
+const props = defineProps<{ task: Task; target?: number; whole: boolean; canBack: boolean }>()
 const emit = defineEmits<{
   close: []
   back: []
@@ -79,7 +81,7 @@ const {
 const dialog = ref<HTMLDialogElement>(),
   input = ref<HTMLTextAreaElement>(),
   timeline = ref<HTMLElement>(),
-  panel = ref<'menu' | 'edit' | 'attach' | 'activity' | 'agents' | 'prop' | 'check'>()
+  panel = ref<'menu' | 'edit' | 'attach' | 'activity' | 'agents' | 'prop' | 'check' | 'tools'>()
 function present() {
   const d = dialog.value
   if (!d) return
@@ -111,6 +113,17 @@ const filtered = computed(() =>
 )
 const posts = computed(() =>
   all.value || filtered.value.length <= 3 ? filtered.value : filtered.value.slice(-2),
+)
+watch(
+  () => props.target,
+  async (id) => {
+    if (!id) return
+    all.value = true
+    query.value = ''
+    await nextTick()
+    timeline.value?.querySelector('[data-post="' + id + '"]')?.scrollIntoView({ block: 'center' })
+  },
+  { flush: 'post' },
 )
 const currentRun = computed(() => activity.forLane(props.task.id))
 const waiting = computed(() => busy.value.includes(props.task.id))
@@ -288,6 +301,7 @@ async function submit() {
 </script>
 <template>
   <dialog
+    data-detail
     ref="dialog"
     id="desk"
     class="detail"
@@ -308,6 +322,15 @@ async function submit() {
       <small class="agent-progress" v-if="currentRun" role="status"
         ><UmiMark :motion="currentRun.motion" :size="28" alt="" />{{ currentRun.label }}</small
       >
+      <button
+        v-if="!example"
+        class="icon"
+        :aria-label="tr('taskTools')"
+        :title="tr('taskTools')"
+        @click="panel = 'tools'"
+      >
+        <Wrench :size="16" />
+      </button>
       <button
         class="icon"
         :aria-label="task.pinned ? tr('unpin') : tr('pinTask')"
@@ -370,7 +393,13 @@ async function submit() {
             :placeholder="tr('findComments')"
             autofocus
           />
-          <article v-for="c in posts" :key="c.id" class="post comment">
+          <article
+            v-for="c in posts"
+            :key="c.id"
+            :data-post="c.id"
+            :style="target === c.id ? { background: 'var(--tint)' } : undefined"
+            class="post comment"
+          >
             <div class="by line">
               <UmiMark v-if="c.role === 'assistant'" :size="32" />
               <template v-else>
@@ -400,7 +429,7 @@ async function submit() {
               </button>
             </div>
             <div class="postbody">
-              <p>{{ c.body }}</p>
+              <p>{{ systemComment(c) }}</p>
               <small class="line" v-if="scheduled.has(c.id)"
                 ><Clock3 :size="13" />{{ scheduled.get(c.id)!.agent || 'UMI' }} ·
                 {{ formatTime(scheduled.get(c.id)!.due) }} ·
@@ -664,6 +693,7 @@ async function submit() {
       </aside>
     </div>
   </dialog>
+  <TaskTools v-if="panel === 'tools'" :key="task.id" :task="task" @close="panel = undefined" />
   <Dialog v-if="panel === 'agents'" :title="tr('delegateToAgent')" @close="panel = undefined"
     ><div class="dbody">
       <p>{{ tr('postingSharesThisTaskSContextWith') }}</p>
@@ -828,14 +858,14 @@ async function submit() {
     ><div class="dbody">
       <small>{{ tr('attachingAFileIncludesItsFullText') }}</small>
       <button
-        v-for="d in data.docs"
+        v-for="d in data.docs.filter((d) => !d.image)"
         :key="d.id"
         class="row"
         @click="reply('《' + d.title + '》\n' + d.body)"
       >
         {{ d.title }}
       </button>
-      <div v-if="!data.docs.length" class="empty">{{ tr('noFilesYet') }}</div>
+      <div v-if="!data.docs.some((d) => !d.image)" class="empty">{{ tr('noFilesYet') }}</div>
     </div></Dialog
   >
   <Dialog
@@ -870,7 +900,7 @@ async function submit() {
         </p>
         <h4>{{ tr('result') }}</h4></template
       >
-      <p class="paper">{{ comment.body }}</p>
+      <p class="paper">{{ systemComment(comment) }}</p>
       <small v-if="comment.role === 'assistant'">{{
         comment.undone
           ? tr('updateUndone')

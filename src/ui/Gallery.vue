@@ -1,11 +1,23 @@
 <script setup lang="ts">
 import { tr } from '../i18n'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
+import DesktopSettings from '../DesktopSettings.vue'
+import type { DesktopControls } from '../useDesktop'
 import UmiMark from './UmiMark.vue'
 import Button from './Button.vue'
 import Dialog from './Dialog.vue'
 import StatusMark from './StatusMark.vue'
 import { states } from '../domain'
+const controls = reactive<DesktopControls>({
+  available: true,
+  busy: false,
+  enabled: { shortcut: true, tray: false, notifications: false },
+  failed: { notifications: true },
+  toggle(id) {
+    controls.enabled[id] = !controls.enabled[id]
+    controls.failed[id] = false
+  },
+})
 const open = ref(false),
   title = ref('')
 </script>
@@ -54,6 +66,8 @@ const open = ref(false),
       >{{ tr('comments')
       }}<textarea rows="3" :placeholder="tr('addAConclusionOrContext')"></textarea>
     </label>
+    <DesktopSettings :controls="controls" />
+    <DesktopSettings :controls="{ ...controls, available: false, failed: {} }" />
     <Dialog v-if="open" :title="tr('newTask')" @close="open = false"
       ><form @submit.prevent="open = false">
         <div class="dbody">

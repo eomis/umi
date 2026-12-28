@@ -1,6 +1,8 @@
 mod agent;
+pub(crate) mod backup;
 mod followup;
 pub(crate) mod jobs;
+mod library;
 mod memory;
 mod runs;
 pub use agent::{hesitant, inspect_target, schema, valid_delegation, Draft, Input};
@@ -34,6 +36,7 @@ pub enum Error {
     Busy,
 }
 type Result<T> = std::result::Result<T, Error>;
+pub(crate) const SCHEMA: i64 = 9;
 pub struct Store(Mutex<Connection>, Mutex<std::collections::HashSet<i64>>);
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -93,7 +96,11 @@ pub enum Action {
         category: String,
         task: Option<i64>,
     },
+    ImportCalendar {
+        events: Vec<library::Event>,
+    },
     Document {
+        image: Option<String>,
         title: String,
         body: String,
         category: String,
@@ -187,6 +194,7 @@ pub struct Space {
 }
 #[derive(Debug, Serialize)]
 pub struct Date {
+    uid: Option<String>,
     acknowledged: bool,
     id: i64,
     title: String,
@@ -197,6 +205,7 @@ pub struct Date {
 }
 #[derive(Debug, Serialize)]
 pub struct Document {
+    image: bool,
     id: i64,
     title: String,
     body: String,
@@ -270,44 +279,44 @@ impl Store {
             "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let v = tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-        if v > 8 {
-            return Err(Error::Newer);
-        }
-        if v < 1 {
-            tx.execute_batch(include_str!("../migrations/001.sql"))?;
-        }
-        if v < 2 {
-            tx.execute_batch(include_str!("../migrations/002.sql"))?;
-        }
-        if v < 3 {
-            tx.execute_batch(include_str!("../migrations/003.sql"))?;
-        }
-        if v < 4 {
-            memory::migrate(&tx)?;
-        }
-        if v < 5 {
-            tx.execute_batch(include_str!("../migrations/005.sql"))?;
-        }
-        if v < 6 {
-            tx.execute_batch(include_str!("../migrations/006.sql"))?;
-        }
-        if v < 7 {
-            tx.execute_batch(include_str!("../migrations/007.sql"))?;
-        }
-        if v < 8 {
-            tx.execute_batch(include_str!("../migrations/008.sql"))?;
-        }
+        Self::migrate(&tx, SCHEMA)?;
         memory::expire(&tx)?;
         tx.commit()?;
         Ok(Self(Mutex::new(db), Mutex::default()))
     }
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
+    // Backup validation also builds older, trusted schemas in memory.
+    pub(crate) fn migrate(tx: &Connection, target: i64) -> Result<()> {
+        let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if current > target || target > SCHEMA {
+            return Err(Error::Newer);
+        }
+        for version in current + 1..=target {
+            match version {
+                1 => tx.execute_batch(include_str!("../migrations/001.sql"))?,
+                2 => tx.execute_batch(include_str!("../migrations/002.sql"))?,
+                3 => tx.execute_batch(include_str!("../migrations/003.sql"))?,
+                4 => memory::migrate(tx)?,
+                5 => tx.execute_batch(include_str!("../migrations/005.sql"))?,
+                6 => tx.execute_batch(include_str!("../migrations/006.sql"))?,
+                7 => tx.execute_batch(include_str!("../migrations/007.sql"))?,
+                8 => tx.execute_batch(include_str!("../migrations/008.sql"))?,
+                9 => tx.execute_batch(include_str!("../migrations/009.sql"))?,
+                _ => return Err(Error::Newer),
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
         self.0.lock().map_err(|_| Error::Busy)
     }
     pub fn read(&self) -> Result<Workspace> {
         let mut db = self.lock()?;
         let tx = db.transaction()?;
+        let workspace = Self::read_snapshot(&tx)?;
+        tx.commit()?;
+        Ok(workspace)
+    }
+    fn read_snapshot(tx: &Connection) -> Result<Workspace> {
         fn rows<T>(
             tx: &Connection,
             sql: &str,
@@ -317,13 +326,13 @@ impl Store {
         }
         let workspace = Workspace {
           learning:tx.query_row("SELECT learning FROM memory_clock WHERE id=1",[],|r|r.get(0))?,
-          patterns: memory::patterns(&tx)?,
+          patterns: memory::patterns(tx)?,
 
           memory_version:tx.query_row("SELECT version FROM memory_clock WHERE id=1",[],|r|r.get(0))?,
-          retired:rows(&tx,"SELECT message FROM retired_sources",|r|r.get(0))?,
-          pending:runs::list(&tx)?,jobs:jobs::list(&tx)?,
+          retired:rows(tx,"SELECT message FROM retired_sources UNION SELECT message FROM observations WHERE day<date('now','localtime','-89 days')",|r|r.get(0))?,
+          pending:runs::list(tx)?,jobs:jobs::list(tx)?,
             tasks: rows(
-                &tx,
+                tx,
                 "SELECT id,title,status,revision,source,updated,space,description,pinned,archived,parent,properties,checklist
                     FROM tasks
                     ORDER BY updated DESC,id DESC",
@@ -346,7 +355,7 @@ impl Store {
                 },
             )?,
             messages: rows(
-                &tx,
+                tx,
                 "SELECT m.id,m.role,m.body,m.created,m.task,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN m.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id
                     FROM messages m LEFT JOIN receipts r ON r.id=m.receipt
                     ORDER BY m.id",
@@ -364,7 +373,7 @@ impl Store {
                 },
             )?,
             comments: rows(
-                &tx,
+                tx,
                 "SELECT c.id,c.task,c.body,c.created,c.role,CASE WHEN r.document IS NULL AND r.date_stale=0 AND (r.revision>0 OR r.date_id IS NOT NULL) THEN c.receipt END,coalesce(r.undone,0),r.source,r.elapsed,coalesce(r.message,r.comment),r.outcome,r.document,r.date_id
                     FROM comments c LEFT JOIN receipts r ON r.id=c.receipt
                     ORDER BY c.id",
@@ -382,7 +391,7 @@ impl Store {
                 },
             )?,
             spaces: rows(
-                &tx,
+                tx,
                 "SELECT id,name
                     FROM spaces
                     ORDER BY id",
@@ -394,12 +403,12 @@ impl Store {
                 },
             )?,
             dates: rows(
-                &tx,
-                "SELECT id,title,day,time,kind,task,acknowledged
+                tx,
+                "SELECT id,title,day,time,kind,task,acknowledged,uid
                     FROM dates
                     ORDER BY day,time,id",
                 |r| {
-                    Ok(Date {acknowledged:r.get(6)?,
+                    Ok(Date {uid:r.get(7)?,acknowledged:r.get(6)?,
                         id:r.get(0)?,
                         title:r.get(1)?,
                         day:r.get(2)?,
@@ -410,12 +419,12 @@ impl Store {
                 },
             )?,
             docs: rows(
-                &tx,
-                "SELECT id,title,body,kind,task,created
+                tx,
+                "SELECT id,title,body,kind,task,created,EXISTS(SELECT 1 FROM attachments WHERE document=docs.id)
                     FROM docs
                     ORDER BY id DESC",
                 |r| {
-                    Ok(Document {
+                    Ok(Document {image:r.get(6)?,
                         id:r.get(0)?,
                         title:r.get(1)?,
                         body:r.get(2)?,
@@ -426,7 +435,7 @@ impl Store {
                 },
             )?,
             memories: rows(
-                &tx,
+                tx,
                 "SELECT id,body,message,usage,category,evidence
                     FROM memories
                     ORDER BY id DESC",
@@ -439,7 +448,6 @@ impl Store {
                 },
             )?,
         };
-        tx.commit()?;
         Ok(workspace)
     }
     #[cfg(test)]
@@ -546,7 +554,9 @@ impl Store {
                     tx.last_insert_rowid()
                 }
             }
+            Action::ImportCalendar { events } => library::import(&tx, events)?,
             Action::Document {
+                image,
                 title,
                 body,
                 category,
@@ -561,7 +571,11 @@ impl Store {
                         task
                     ],
                 )?;
-                tx.last_insert_rowid()
+                let id = tx.last_insert_rowid();
+                if let Some(image) = image {
+                    library::attach(&tx, id, image)?;
+                }
+                id
             }
             Action::Create {
                 title,

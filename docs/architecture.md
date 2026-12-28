@@ -15,9 +15,9 @@ UMI uses Vue 3 and TypeScript inside Tauri 2. The system WebView is WKWebView on
 
 Rust reserves about a quarter of a known model window for output and overhead. Estimated input is capped at 32,768 tokens and 96 KiB for known models. Unknown models fall back to 12,288 tokens and 40 KiB. Both estimates include instructions and serialization. A proxy may enforce a smaller limit.
 
-The current input and response schema take priority. Recent history initially receives two thirds of the remaining budget. Select complete turns newest first, then restore chronological order. Preserve both ends of an oversized recent turn and mark the omission. Drop optional context before rejecting a current message that cannot fit. Keep that message locally.
+The current input and response schema take priority. Global history initially receives two thirds of the remaining budget. A scoped request reserves three quarters for the task and its history. Immediate and queued workers rebuild that view for their own model. Select complete turns newest first, then restore chronological order. Preserve both ends of an oversized recent turn and mark the omission. Drop optional context before rejecting a current message that cannot fit. Keep that message locally.
 
-Unscoped requests can retrieve matching excerpts from older inputs using three-character sequences. Exclude retired memory sources. Task-scoped conversations stay within the task. This lexical search can miss paraphrases. No extra model call generates a summary.
+When recent turns fill the budget, reserve up to a quarter of the history allocation for earlier user excerpts. Rank matches on overlapping character pairs and Latin words, giving corrections and decisions priority. Retired sources, embedded references and queue instructions stay out of later retrieval. Task discussions exclude draft previews. Only a separately authorized continuation can request the previous draft. This lexical search can miss paraphrases. No extra model call generates a summary.
 
 ## Performance checks
 

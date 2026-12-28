@@ -485,10 +485,17 @@ fn draft_continuation_needs_permission_and_matching_task() {
     let second = task(&db, "别的事项");
     let run = |id: i64, allowed: bool, expected: bool| {
         let workers=serde_json::from_value(json!([{"name":"写作","prompt":"写文章","enabled":true,"resume":allowed,"provider":{"type":"ollama","model":"writer"}}])).unwrap();
-        crate::harness::run(&db,send(&db,"@写作 接着整理这份摘要"),crate::provider::Provider::Ollama{model:"main".into()},workers,|_,request|{
+        let title = if id == first {
+            "摘要"
+        } else {
+            "别的事项"
+        };
+        let request = format!("@写作 接着整理「{title}」");
+        crate::harness::run(&db,send(&db,&request),crate::provider::Provider::Ollama{model:"main".into()},workers,|_,request|{
  let ctx:Value=serde_json::from_str(&request.input).unwrap();
  if ctx["mode"]=="worker"{
  assert_eq!(request.phase,crate::harness::Phase::Delegating);
+ assert_eq!(ctx["scope"],id);
  assert_eq!(ctx["previousDraft"].is_object(),expected);
  if expected{assert_eq!(ctx["previousDraft"]["body"],"成果正文");}
  return Ok(json!({"action":"none","title":"摘要","reply":"成果正文","description":"","task":0,"memory":""}).to_string())

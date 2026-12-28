@@ -1,7 +1,7 @@
 name: Desktop
 on:
   push:
-    branches: [main]
+    branches: [main, 'integration/desktop-assistant']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -32,6 +32,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/release-version.mjs
+      - run: npm run test:release
+      - run: npm run eval
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck

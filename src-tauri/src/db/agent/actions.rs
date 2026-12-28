@@ -92,7 +92,7 @@ pub(super) fn current(tx: &Connection, t: &Task) -> Result<bool> {
     )
     .map_err(Into::into)
 }
-fn fields(t: Option<&Task>, p: &Decision) -> Result<(Properties, Vec<Check>)> {
+pub(super) fn fields(t: Option<&Task>, p: &Decision) -> Result<(Properties, Vec<Check>)> {
     let mut props = t.map(|t| t.properties.clone()).unwrap_or_default();
     if !p.next.is_empty() {
         props.insert("下一步".into(), validate(&p.next, 500)?.into());
@@ -104,9 +104,16 @@ fn fields(t: Option<&Task>, p: &Decision) -> Result<(Properties, Vec<Check>)> {
     if p.steps.len() > 20 {
         return Err(Error::Invalid);
     }
+    let signature = |s: &str| {
+        s.trim_end_matches(['。', '!', '！', '.'])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
     for raw in &p.steps {
         let text = validate(raw, 500)?;
-        if !steps.iter().any(|c| c.text == text) {
+        if !steps.iter().any(|c| signature(&c.text) == signature(text)) {
             steps.push(Check {
                 text: text.into(),
                 done: false,
@@ -137,7 +144,12 @@ pub(super) fn create(
     msg: Option<i64>,
 ) -> Result<i64> {
     let status = if p.status.is_empty() {
-        if matches_any(s.text, &["帮我", "交给", "跟进", "负责", "委派"]) {
+        if p.action == "delegate"
+            || matches_any(
+                &instruction(s.text),
+                &["帮我", "交给", "跟进", "负责", "委派"],
+            )
+        {
             "active"
         } else {
             "mine"

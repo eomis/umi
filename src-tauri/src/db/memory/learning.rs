@@ -26,16 +26,21 @@ pub(in crate::db) fn attach(context: &mut Value, rows: &[&Memory], can_learn: bo
 }
 
 // A model-selected id alone is insufficient. Require the selected row to be
-// the unique best lexical match among the visible rows of this category.
-fn unique_match(input: &str, old: &Memory, rows: &[&Memory]) -> bool {
+// the unique best lexical match in the entire category, even outside the recall window.
+fn unique_match(db: &Connection, input: &str, old: &Memory) -> Result<bool> {
     let query = terms(input);
-    let score = |row: &Memory| terms(&row.body).intersection(&query).count();
-    let best = score(old);
-    best > 0
-        && rows
-            .iter()
-            .filter(|row| row.category == old.category && row.id != old.id)
-            .all(|row| score(row) < best)
+    let score = |body: &str| terms(body).intersection(&query).count();
+    let best = score(&old.body);
+    if best == 0 {
+        return Ok(false);
+    }
+    let mut stmt = db.prepare("SELECT body FROM memories WHERE category=? AND id!=?")?;
+    for row in stmt.query_map(params![old.category, old.id], |r| r.get::<_, String>(0))? {
+        if score(&row?) >= best {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub(in crate::db) struct Suggestion<'a> {
@@ -56,6 +61,21 @@ fn excluded(s: &str) -> bool {
             "这次",
             "这回",
             "临时",
+            "这周",
+            "本月",
+            "本次",
+            "仅限",
+            "截至",
+            "截止到",
+            "有效期",
+            "暂时",
+            "for now",
+            "this week",
+            "until ",
+            "temporary",
+            "just this",
+            "for today",
+            "once only",
             "本周",
             "明天",
             "下周",
@@ -73,6 +93,11 @@ fn excluded(s: &str) -> bool {
             "不用记",
             "忘掉",
             "忘记",
+            "删除记忆",
+            "清除记忆",
+            "不要保存",
+            "do not remember",
+            "don't remember",
             "today",
             "tomorrow",
             "this time",
@@ -99,7 +124,55 @@ impl Suggestion<'_> {
             "user" | "memory" => self.category,
             _ => return Ok(None),
         };
-        if excluded(input) || excluded(&body.to_lowercase()) {
+        if excluded(input) || excluded(&body.to_lowercase()) || input.is_empty() {
+            return Ok(None);
+        }
+        // No replay from old history after deletion. Legacy decisions may
+        // omit the basis field, but they still need evidence after retirement.
+        let grounded = !terms(input).is_disjoint(&terms(body));
+        let needs_evidence = !self.basis.is_empty()
+            || tx.query_row("SELECT EXISTS(SELECT 1 FROM retired_sources)", [], |row| {
+                row.get::<_, bool>(0)
+            })?;
+        if needs_evidence && !grounded {
+            return Ok(None);
+        }
+        // Discussing the topic again ("Wednesday") is insufficient evidence
+        // for restoring an old rule ("no meetings on Wednesday").
+        if needs_evidence
+            && self.target == 0
+            && self.basis != "observed"
+            && !patterns::signature(input).contains(&patterns::signature(body))
+            && !contains(
+                input,
+                &[
+                    "记住",
+                    "习惯",
+                    "喜欢",
+                    "偏好",
+                    "总是",
+                    "一般",
+                    "通常",
+                    "以后",
+                    "今后",
+                    "每次",
+                    "默认",
+                    "一直",
+                    "remember",
+                    "prefer",
+                    "always",
+                    "usually",
+                    "by default",
+                    "from now on",
+                ],
+            )
+        {
+            return Ok(None);
+        }
+        if patterns::blocked(tx, body, self.target)? {
+            if self.target == 0 && grounded {
+                tx.execute("INSERT OR IGNORE INTO retired_sources VALUES(?)", [message])?;
+            }
             return Ok(None);
         }
         let correction = contains(
@@ -117,6 +190,9 @@ impl Suggestion<'_> {
                 "instead of",
                 "change my",
                 "switch from",
+                "correction",
+                "replace my",
+                "no longer",
             ],
         );
         match self.basis {
@@ -146,7 +222,7 @@ impl Suggestion<'_> {
             else {
                 return Ok(None);
             };
-            if !correction || !unique_match(input, old, rows) {
+            if !correction || !unique_match(tx, input, old)? {
                 return Ok(None);
             }
             let updated = tx.execute(

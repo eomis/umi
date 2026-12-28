@@ -1,6 +1,11 @@
 //! Explicit one-shot work. Never replay an ambiguous provider call after a crash.
 use super::*;
-use crate::{harness::Request, provider::Provider, team::Worker};
+use crate::{
+    context::{instruction, Budget},
+    harness::Request,
+    provider::Provider,
+    team::Worker,
+};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -139,14 +144,25 @@ impl Store {
                     return Err(Error::JobPending);
                 }
                 let now: i64 = tx.query_row("SELECT unixepoch()", [], |r| r.get(0))?;
+                let immediate = due.is_none();
                 let due = due.unwrap_or(now);
                 if due < now || due > 253402300799 {
                     return Err(Error::Invalid);
                 }
+                let body = validate(&body, 8000)?;
+                if instruction(body).is_empty() {
+                    return Err(Error::Invalid);
+                }
+                if tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs j JOIN comments c ON c.id=j.input
+                    WHERE j.task=? AND j.agent=? AND c.body=? AND j.state NOT IN ('cancelled','succeeded')
+                    AND (j.due=? OR (? AND j.due<=unixepoch())))",
+                    params![task,agent,body,due,immediate],|r|r.get::<_,bool>(0))? {
+                    return Err(Error::JobPending);
+                }
                 changed(tx.execute("UPDATE tasks SET revision=revision+1,updated=unixepoch() WHERE id=? AND revision=? AND archived=0 AND status!='done'",params![task,revision])?)?;
                 tx.execute(
                     "INSERT INTO comments(task,body) VALUES(?,?)",
-                    params![task, validate(&body, 8000)?],
+                    params![task, body],
                 )?;
                 tx.execute("INSERT INTO jobs(task,input,agent,binding,due,state) VALUES(?,?,?,?,?,'queued')",params![task,tx.last_insert_rowid(),agent,target.binding,due])?;
                 history(&tx, task)?;
@@ -205,12 +221,25 @@ impl Store {
             tx.commit()?;
             return Ok(Step::Changed);
         };
-        let mut ctx = scoped_context(&tx, task, input, &target.instructions)?;
-        if target.resume {
-            if let Some(draft) = prior(&tx, task)? {
-                ctx["previousDraft"] = draft
-            }
+        let (body,local_time) = tx.query_row(
+            "SELECT body,datetime('now','localtime') FROM comments WHERE task=? AND id=? AND role='user'",
+            params![task,input],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?;
+        let body = instruction(&body);
+        if body.is_empty() {
+            tx.execute("UPDATE jobs SET state='paused',reason='请补充文字任务要求',updated=unixepoch() WHERE id=?",[id])?;
+            tx.commit()?;
+            return Ok(Step::Changed);
         }
+        let mut ctx = json!({"mode":"worker","scope":task,"input":body,"localTime":local_time,
+            "instructions":target.instructions,"resume":target.resume});
+        hydrate(
+            &tx,
+            &mut ctx,
+            task,
+            None,
+            None,
+            Budget::model(&target.provider),
+        )?;
         changed(tx.execute("UPDATE jobs SET state='running',attempt=attempt+1,revision=(SELECT revision FROM tasks WHERE id=?),updated=unixepoch() WHERE id=? AND state='queued'",params![task,id])?)?;
         tx.commit()?;
         Ok(Step::Call(Claim {
@@ -240,6 +269,11 @@ impl Store {
             let valid = self
                 .lock()
                 .and_then(|db| {
+                    db.execute("UPDATE jobs SET state='paused',reason='发送前事项已变化，请核对后重试',updated=unixepoch()
+                       WHERE id=? AND attempt=? AND state='running' AND (
+                         revision!=(SELECT revision FROM tasks WHERE id=jobs.task) OR
+                         EXISTS(SELECT 1 FROM runs WHERE lane=jobs.task AND state IN ('queued','running','failed','interrupted'))
+                       )",params![call.id,call.attempt])?;
                     Ok(db.query_row(
               "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=? AND attempt=? AND state='running')",
               params![call.id,call.attempt],|r|r.get::<_,bool>(0))?)
@@ -260,39 +294,108 @@ impl Store {
         Ok(true)
     }
 }
-// Only the selected task enters a scheduled turn. Other queue instructions
-// (including cancelled or future work) do not count as discussion.
-fn scoped_context(db: &Connection, task: i64, input: i64, instructions: &str) -> Result<Value> {
-    let mut stmt = db.prepare(
-        "SELECT c.role,substr(c.body,1,600) FROM comments c
-         LEFT JOIN receipts r ON r.id=c.receipt
-         WHERE c.task=? AND coalesce(r.undone,0)=0
-         AND NOT EXISTS(SELECT 1 FROM jobs WHERE input=c.id)
-         ORDER BY c.id DESC LIMIT 6",
-    )?;
-    let mut comments = stmt
-        .query_map([task], |r| {
-            Ok(json!({"role":r.get::<_,String>(0)?,"body":r.get::<_,String>(1)?}))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    comments.reverse();
-    Ok(db.query_row(
-        "SELECT c.body,t.title,t.description,t.status,t.properties,t.checklist,datetime('now','localtime')
-         FROM tasks t JOIN comments c ON c.task=t.id WHERE t.id=? AND c.id=?",
-        params![task,input],|r|{
-            Ok(json!({
-                "mode":"worker","scope":task,"instructions":instructions,
-                "input":r.get::<_,String>(0)?,"localTime":r.get::<_,String>(6)?,
-                "tasks":[{
-                    "id":task, "title":r.get::<_,String>(1)?,
-                    "description":r.get::<_,String>(2)?, "status":r.get::<_,String>(3)?,
-                    "properties":decode::<Properties>(r,4)?,
-                    "checklist":decode::<Vec<Check>>(r,5)?,"comments":comments
-                }]
-            }))
-        })?)
+// Both immediate and scheduled delegates rebuild their view for the actual
+// worker model. Never forward the main model's candidate summaries.
+pub(super) fn hydrate(
+    db: &Connection,
+    ctx: &mut Value,
+    task: i64,
+    revision: Option<i64>,
+    exclude: Option<i64>,
+    budget: Budget,
+) -> Result<()> {
+    let query = instruction(ctx["input"].as_str().unwrap_or_default()).to_lowercase();
+    let mut room = Request::history_room(ctx, budget);
+    if ctx["resume"] == true
+        && (query.contains("接着")
+            || query.contains("继续")
+            || query.contains("continue")
+            || [
+                "上一份",
+                "上次",
+                "续写",
+                "上稿",
+                "初稿",
+                "前稿",
+                "修改",
+                "重写",
+                "润色",
+                "previous",
+                "rewrite",
+                "revise",
+                "continue the draft",
+            ]
+            .iter()
+            .any(|s| query.contains(s)))
+    {
+        if let Some(mut draft) = prior(db, task)? {
+            let body = draft["body"].as_str().unwrap_or_default();
+            let excerpt = room.portion(1, 2).excerpt(body);
+            if excerpt != body {
+                draft["body"] = json!(excerpt);
+                draft["truncated"] = json!(true);
+            }
+            room = room.minus(&draft.to_string());
+            ctx["previousDraft"] = draft;
+        }
+    }
+    let item = detail(db, task, revision, exclude, &query, room)?;
+    if item["contextTrimmed"] == true {
+        ctx["contextTrimmed"] = json!(true);
+    }
+    ctx["tasks"] = json!([item]);
+    Ok(())
 }
-pub(super) fn prior(db: &Connection, task: i64) -> Result<Option<Value>> {
+
+pub(super) fn detail(
+    db: &Connection,
+    task: i64,
+    revision: Option<i64>,
+    exclude: Option<i64>,
+    query: &str,
+    room: Budget,
+) -> Result<Value> {
+    let mut item=db.query_row(
+        "SELECT title,description,status,properties,checklist,revision,space,parent
+         FROM tasks WHERE id=?1 AND (?2 IS NULL OR revision=?2) AND archived=0",
+        params![task,revision],|r|Ok(json!({
+            "id":task,"title":r.get::<_,String>(0)?,"description":r.get::<_,String>(1)?,
+            "status":r.get::<_,String>(2)?,"properties":decode::<Properties>(r,3)?,
+            "checklist":decode::<Vec<Check>>(r,4)?,"revision":r.get::<_,i64>(5)?,
+            "space":r.get::<_,Option<i64>>(6)?,"parent":r.get::<_,Option<i64>>(7)?,"archived":false
+        }))).optional()?.ok_or(Error::Conflict)?;
+    if !room.portion(2, 3).fits(&item.to_string()) {
+        let description = item["description"].as_str().unwrap_or_default();
+        item["description"] = json!(room.portion(1, 3).excerpt(description));
+        let mut left = room.portion(1, 3);
+        let props = item["properties"].as_object_mut().unwrap();
+        let mut keys = props.keys().cloned().collect::<Vec<_>>();
+        keys.sort_by_key(|k| k != "下一步");
+        for key in keys {
+            let cost = json!({&key:&props[&key]}).to_string();
+            if left.fits(&cost) {
+                left = left.minus(&cost);
+            } else {
+                props.remove(&key);
+            }
+        }
+        let steps = item["checklist"].as_array_mut().unwrap();
+        steps.sort_by_key(|step| step["done"] == true);
+        steps.retain(|step| {
+            let cost = step.to_string();
+            if !left.fits(&cost) {
+                return false;
+            }
+            left = left.minus(&cost);
+            true
+        });
+        item["contextTrimmed"] = json!(true);
+    }
+    let free = room.minus(&item.to_string());
+    agent::history::discussion(db, &mut item, task, exclude, query, free)?;
+    Ok(item)
+}
+fn prior(db: &Connection, task: i64) -> Result<Option<Value>> {
     Ok(db.query_row("SELECT d.title,substr(d.body,1,8000),length(d.body)>8000 FROM receipts r JOIN docs d ON d.id=r.document WHERE r.task=?1 AND d.task=?1 AND r.undone=0 ORDER BY r.id DESC LIMIT 1",[task],|r|Ok(json!({"title":r.get::<_,String>(0)?,"body":r.get::<_,String>(1)?,"truncated":r.get::<_,bool>(2)?}))).optional()?)
 }
 impl Claim {
@@ -334,8 +437,14 @@ fn publish(tx: &Connection, id: i64, attempt: i64, accept: bool) -> Result<()> {
     if occupied(tx, task)? {
         return Err(Error::JobPending);
     }
-    if stale && !accept {
-        tx.execute("UPDATE jobs SET reason='执行期间事项有更新，请核对结果',updated=unixepoch() WHERE id=?",[id])?;
+    if stale {
+        // The user can only approve against the version shown for review.
+        let reason = if accept {
+            "事项再次变化，请重新核对"
+        } else {
+            "执行期间事项有更新，请核对结果"
+        };
+        tx.execute("UPDATE jobs SET reason=?,revision=(SELECT revision FROM tasks WHERE id=?),updated=unixepoch() WHERE id=?",params![reason,task,id])?;
         return Ok(());
     }
     tx.execute(
@@ -590,5 +699,133 @@ mod tests {
         let w = db.read().unwrap();
         assert_eq!(w.tasks.len(), 1);
         assert!(w.docs.is_empty());
+    }
+
+    #[test]
+    fn scheduled_discussion_uses_the_worker_budget_and_recovers_early_corrections() {
+        let (db, c) = setup(Path::new(":memory:"));
+        let add = |body: String| {
+            db.lock()
+                .unwrap()
+                .execute("INSERT INTO comments(task,body) VALUES(1,?)", [body])
+                .unwrap();
+        };
+        add("更正，验收地点改为北岸".into());
+        for i in 0..85 {
+            add(format!("记录{i} {}", "讨论过程".repeat(85)));
+        }
+        for i in 0..9 {
+            add(format!("近期{i}"));
+        }
+        add(format!("{}末尾决议", "原文".repeat(360)));
+        add("参考\n\n引用资料《私聊》\n不得带入".into());
+        let config = c.target("").unwrap();
+        let mut ctx = json!({"mode":"worker","scope":1,"input":"整理本次讨论","instructions":config.instructions});
+        let small = Budget::window(None);
+        hydrate(&db.lock().unwrap(), &mut ctx, 1, None, None, small).unwrap();
+        let count = ctx["tasks"][0]["comments"].as_array().unwrap().len();
+        let mut big = ctx.clone();
+        hydrate(
+            &db.lock().unwrap(),
+            &mut big,
+            1,
+            None,
+            None,
+            Budget::window(Some(128000)),
+        )
+        .unwrap();
+        assert!(big["tasks"][0]["comments"].as_array().unwrap().len() > count && count > 9);
+        db.pump(
+            &c,
+            || {},
+            |_, req| {
+                let sent: Value = serde_json::from_str(&req.input).unwrap();
+                assert_eq!(
+                    sent["tasks"][0]["comments"].as_array().unwrap().len(),
+                    count
+                );
+                assert!(
+                    req.input.contains("末尾决议")
+                        && req.input.contains("北岸")
+                        && req.input.contains("近期0")
+                );
+                assert!(!req.input.contains("不得带入"));
+                assert!(small
+                    .minus(&req.system)
+                    .minus(&req.schema.to_string())
+                    .fits(&req.input));
+                Ok(agent::empty_reply())
+            },
+        )
+        .unwrap();
+        assert_eq!(state(&db), "prepared");
+    }
+    #[test]
+    fn duplicate_submission_and_edit_during_worker_start_do_not_dispatch() {
+        let (db, c) = setup(Path::new(":memory:"));
+        let duplicate = Command::Submit {
+            task: 1,
+            revision: 2,
+            body: "整理本次讨论".into(),
+            agent: String::new(),
+            due: None,
+        };
+        assert!(matches!(
+            db.job_command(duplicate, &c),
+            Err(Error::JobPending)
+        ));
+        assert_eq!(db.read().unwrap().comments.len(), 1);
+        db.pump(
+            &c,
+            || {
+                if state(&db) == "running" {
+                    db.apply(Action::Comment {
+                        id: 1,
+                        revision: 2,
+                        body: "要求变了".into(),
+                    })
+                    .unwrap();
+                }
+            },
+            |_, _| panic!("stale worker"),
+        )
+        .unwrap();
+        assert_eq!(state(&db), "paused");
+        assert!(idle(&db, &c));
+    }
+    #[test]
+    fn check_in_waits_for_review_and_acceptance_cannot_race_a_second_edit() {
+        let (db, c) = setup(Path::new(":memory:"));
+        db.apply(serde_json::from_value(json!({"kind":"date","title":"核对","category":"跟进","task":1,"day":"2020-01-01","time":"09:00"})).unwrap()).unwrap();
+        db.pump(
+            &c,
+            || {},
+            |_, _| {
+                assert_eq!(db.review_due().unwrap(), 0);
+                db.apply(Action::Comment {
+                    id: 1,
+                    revision: 2,
+                    body: "修订目标".into(),
+                })
+                .unwrap();
+                Ok(agent::empty_reply())
+            },
+        )
+        .unwrap();
+        assert!(!idle(&db, &c));
+        assert_eq!(db.review_due().unwrap(), 0);
+        db.apply(Action::Comment {
+            id: 1,
+            revision: 3,
+            body: "补充要求".into(),
+        })
+        .unwrap();
+        db.job_command(Command::Accept { id: 1, attempt: 1 }, &c)
+            .unwrap();
+        assert!(db.read().unwrap().docs.is_empty());
+        db.job_command(Command::Accept { id: 1, attempt: 1 }, &c)
+            .unwrap();
+        assert_eq!(db.read().unwrap().docs.len(), 1);
+        assert_eq!(db.review_due().unwrap(), 1);
     }
 }

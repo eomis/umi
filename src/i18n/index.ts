@@ -51,8 +51,10 @@ export const shortDay = (date: Date) =>
 // Only format known system receipts. Original messages and model prose stay intact.
 export function systemReply(text: string) {
   if (locale.value !== 'en') return text
+  const [header = '', ...lines] = text.split('\n')
+  if (header === '请确认事项编号。') return [tr('taskNumberPrompt'), ...lines].join('\n')
   const overview =
-    /^(目前没有等你处理的事项。|有 (\d+) 件事等你处理。)(?:另有 (\d+) 件正在进行。)?$/.exec(text)
+    /^(目前没有等你处理的事项。|有 (\d+) 件事等你处理。)(?:另有 (\d+) 件正在进行。)?$/.exec(header)
   if (overview) {
     const count = Number(overview[2] ?? 0)
     return (
@@ -61,10 +63,36 @@ export function systemReply(text: string) {
         : count === 1
           ? 'One task needs your attention.'
           : count + ' tasks need your attention.') +
-      (overview[3] ? ' In progress: ' + overview[3] + '.' : '')
+      (overview[3] ? ' In progress: ' + overview[3] + '.' : '') +
+      (lines.length ? '\n' + lines.join('\n') : '')
     )
   }
   const receipt = /^已新建「(.+)」。$/.exec(text)
   if (receipt) return 'Created “' + receipt[1] + '”.'
   return label(text)
+}
+
+// Only receipt-free local check-ins use this format. Leave user text and
+// model responses intact, including the task and checklist names.
+export function systemComment(c: { role: string; body: string; run?: unknown }) {
+  if (locale.value !== 'en' || c.role !== 'assistant' || c.run) return c.body
+  const [first = '', ...lines] = c.body.split('\n')
+  const header = /^跟进「(.+)」 · (等待中|进行中|等我处理)$/.exec(first)
+  if (!header) return c.body
+  return [
+    tr('followUp') + ' · ' + header[1] + ' · ' + label(header[2]!),
+    ...lines.map((line) => {
+      if (line.startsWith('下一步 · ')) return tr('nextStep') + line.slice(3)
+      const steps = /^清单还有 (\d+) 项(?:，第一项是「(.+)」)?。$/.exec(line)
+      if (steps)
+        return (
+          tr('remainingChecklist') +
+          ' · ' +
+          steps[1] +
+          (steps[2] ? '\n' + tr('firstChecklistItem') + ' · ' + steps[2] : '')
+        )
+      const children = /^还有 (\d+) 件子事项未完成。$/.exec(line)
+      return children ? tr('openChildren') + ' · ' + children[1] : label(line)
+    }),
+  ].join('\n')
 }

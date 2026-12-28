@@ -20,10 +20,17 @@ fn limits(v: &Value) -> Vec<Window> {
         .filter_map(|k| {
             let r = &bucket[*k];
             let used = r["usedPercent"].as_u64()?;
+            if used > 100 {
+                return None;
+            }
             Some(Window {
-                remaining: 100u64.saturating_sub(used),
-                minutes: r["windowDurationMins"].as_u64(),
-                reset: r["resetsAt"].as_u64(),
+                remaining: 100 - used,
+                minutes: r["windowDurationMins"]
+                    .as_u64()
+                    .filter(|v| *v > 0 && *v <= 9_007_199_254_740_991),
+                reset: r["resetsAt"]
+                    .as_u64()
+                    .filter(|v| (1..=253_402_300_799).contains(v)),
             })
         })
         .collect()
@@ -237,7 +244,11 @@ echo '{"id":4,"result":{"data":[{"model":"two"}]}}'"#,
         let v = json!({"rateLimits":{"primary":{"usedPercent":2}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":101},"account":"private"}}});
         let rows = limits(&v);
         assert_eq!(rows[0].remaining, 75);
-        assert_eq!(rows[1].remaining, 0);
+        assert_eq!(rows.len(), 1);
+        let full =
+            limits(&json!({"rateLimits":{"primary":{"usedPercent":100,"resetsAt":u64::MAX}}}));
+        assert_eq!(full[0].remaining, 0);
+        assert!(full[0].reset.is_none());
         assert!(!json!(rows).to_string().contains("private"));
         assert!(limits(&json!({})).is_empty())
     }

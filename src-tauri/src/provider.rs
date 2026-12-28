@@ -1,5 +1,7 @@
 //! Only user-selected, allowlisted providers can be invoked. Discovery never executes a file.
 mod api;
+pub mod diagnostics;
+use diagnostics::Usage;
 mod claude;
 mod codebuddy;
 mod print;
@@ -203,21 +205,29 @@ fn model_name(model: &str) -> Result<&str, String> {
     Ok(model)
 }
 pub fn answer(provider: Provider, request: &Request) -> Result<String, String> {
-    match provider {
-        Provider::Claude { path, model } => {
-            claude::infer(trusted(&path, "Claude Code")?, request, model.as_deref())
-        }
+    diagnostics::record(provider, |provider, usage| match provider {
+        Provider::Claude { path, model } => claude::infer(
+            trusted(&path, "Claude Code")?,
+            request,
+            model.as_deref(),
+            usage,
+        ),
         Provider::Codex { path, model } => {
             codex(trusted(&path, "Codex CLI")?, request, model.as_deref())
         }
-        Provider::CodeBuddy { path, model } => {
-            codebuddy::infer(trusted(&path, "CodeBuddy CLI")?, request, model.as_deref())
+        Provider::CodeBuddy { path, model } => codebuddy::infer(
+            trusted(&path, "CodeBuddy CLI")?,
+            request,
+            model.as_deref(),
+            usage,
+        ),
+        Provider::Ollama { model } => ollama(model_name(&model)?, request, 11434, usage),
+        Provider::OpenAI { base, model } => {
+            api::completion(&base, model_name(&model)?, request, usage)
         }
-        Provider::Ollama { model } => ollama(model_name(&model)?, request, 11434),
-        Provider::OpenAI { base, model } => api::completion(&base, model_name(&model)?, request),
-    }
+    })
 }
-fn ollama(model: &str, request: &Request, port: u16) -> Result<String, String> {
+fn ollama(model: &str, request: &Request, port: u16, usage: &mut Usage) -> Result<String, String> {
     let chat = request.messages();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
@@ -228,13 +238,17 @@ fn ollama(model: &str, request: &Request, port: u16) -> Result<String, String> {
     let mut res = agent
         .post(format!("http://127.0.0.1:{port}/api/chat"))
         .send_json(json!({"model":model,"messages":chat,"format":request.schema,"stream":false}))
-        .map_err(|_| "无法连接本机 Ollama，请确认服务已启动且安装了该模型。")?;
+        .map_err(|e| match e {
+            ureq::Error::Timeout(_) => api::TIMEOUT,
+            _ => "无法连接本机 Ollama，请确认服务已启动且安装了该模型。",
+        })?;
     let data: Value = res
         .body_mut()
         .with_config()
         .limit(1024 * 1024)
         .read_json()
         .map_err(|_| "模型响应格式无效。")?;
+    *usage = Usage::ollama(&data);
     data["message"]["content"]
         .as_str()
         .map(String::from)

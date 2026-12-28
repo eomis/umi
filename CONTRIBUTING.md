@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CONTRIBUTING.zh-CN.md)
 
+## Send a change
+
+Check the [desktop roadmap](docs/roadmap.md) for scope and acceptance criteria. Fork the repository, work on a branch in your fork, then open a pull request against `main`. Use `npm run verify` locally. You can build a test app with `npm run bundle -- --ci` without an Apple developer account or any release credentials.
+
+Only maintainers sign and notarize [official releases](docs/releasing.md). Keep credentials out of patches, logs, test fixtures and pull requests. Do not run a contributor's branch with release credentials.
+
 Follow the [setup instructions](README.md#run-from-source). Start with a user action, an observable outcome and the data that should survive a failure. Extend the [acceptance cases](docs/cases.md) and add a regression test. Explain platform coverage and untested paths in your pull request.
 
 ## Implementation
@@ -31,7 +37,7 @@ Install the test browser once with `npx playwright install chromium`. Run `npm r
 
 ## CI and failure reports
 
-[Desktop](.github/workflows/desktop.yml) runs on pushes to main, pull requests and manual dispatches. Linux checks formatting, lint, types and unit tests independently of the macOS and Windows runners. Both desktop jobs build, test the UI, run native checks, open a temporary WebView and verify the output under `src-tauri/target/release/bundle`. A failure on one platform leaves the other running.
+[Desktop](.github/workflows/desktop.yml) runs on pushes to `main` and `integration/desktop-assistant`, pull requests and manual dispatches. Linux checks formatting, lint, types and unit tests independently of the macOS and Windows runners. Both desktop jobs build, test the UI, run native checks, open a temporary WebView and verify the output under `src-tauri/target/release/bundle`. A failure on one platform leaves the other running.
 
 For a browser failure, download the failed job’s Playwright artifact within five days. Run `npx playwright show-trace path/to/trace.zip`. Reproduce a single case with `npm run test:ui -- recovery.spec.ts -g "日期和时间"`. Inspect related controls in the same frame. Prefer layout constraints over exact subpixel coordinates.
 

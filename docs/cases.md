@@ -1,6 +1,6 @@
 # Desktop acceptance cases
 
-**English** · [简体中文](cases.zh-CN.md)
+**English** · [简体中文](cases.zh-CN.md) · [Assistant evaluation and desktop sign-off](evaluation.md)
 
 Start from a clean profile. Browser tests use synthetic IPC. Native tests use temporary SQLite files and test services. Never consume a personal model quota in CI.
 
@@ -71,8 +71,26 @@ Start from a clean profile. Browser tests use synthetic IPC. Native tests use te
 | D63 | Show endpoint errors during focus and clear the error style after correction.                       | recovery.spec.ts                                            |
 | D64 | Switch languages and reload. Preserve drafts, original text and follow-up category.                 | language.spec.ts                                            |
 | D65 | Check English demo screens and narrow settings for untranslated text and overflow.                  | language.spec.ts                                            |
+| D66 | Toggle desktop options, deny access, reschedule, restart and click a reminder. Preserve drafts.     | desktop.test.ts, desktop-controls.spec.ts, reminders.rs     |
+| D67 | Find an old comment, compare inert text and round-trip dates without duplication.                   | library.spec.ts, library.test.ts, db/library.rs             |
+| D68 | Opt into startup checks, verify downloads, reject changed versions and preserve existing files.     | updates.spec.ts, updates.rs                                 |
+| D69 | Verify one-shot task approvals, path limits, MCP and skill fixtures, cancellation and restart.      | tools/tests.rs, tools.spec.ts, tools.test.ts                |
+| D70 | Move a verified backup. Recover drafts, preserve credentials and pause imported jobs.               | db/backup/tests.rs, backup.spec.ts                          |
+| D71 | Reject corruption or conflicts. Roll back partial writes and recover after interruption.            | db/backup/tests.rs, backup.test.ts                          |
+| D72 | Simulate a release, reject wrong commits and failed notarization, resume without replacing assets.  | release.test.mjs                                            |
+
+## Assistant regression scenarios
+
+| ID   | Action and expected result                                                              | Test entry                   |
+| ---- | --------------------------------------------------------------------------------------- | ---------------------------- |
+| D101 | Pick the second duplicate task. Ignore quoted commands and recover an early correction. | db/agent/scenarios.rs        |
+| D102 | Vary worker budgets, change a task before dispatch and edit again during review.        | db/jobs.rs                   |
+| D103 | Drop expired sources and reject duplicate or conflicting preferences after restart.     | db/memory/tests.rs           |
+| D104 | Coalesce overdue checks, honor quiet requests and roll back on failure.                 | db/followup.rs, i18n.test.ts |
 
 ## Manual checks
+
+- On installed macOS and Windows builds, check close to tray, show, quit, resume after sleep, notification clicks, revoked permission, and shortcut conflicts and release.
 
 - Verify both WebViews with keyboard navigation, composition input, minimum size and long localized labels.
 - Measure startup, idle memory, search and scrolling on a large database.

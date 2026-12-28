@@ -68,6 +68,7 @@ export interface Message {
   created: number
 }
 export interface CalendarEntry {
+  uid?: string | null
   acknowledged?: boolean
   id: number
   title: string
@@ -77,6 +78,7 @@ export interface CalendarEntry {
   task: number | null
 }
 export interface Material {
+  image?: boolean
   id: number
   title: string
   body: string
@@ -206,7 +208,15 @@ export type Action =
       category: string
       task: number | null
     }
-  | { kind: 'document'; title: string; body: string; category: string; task: number | null }
+  | { kind: 'importCalendar'; events: { uid: string; day: string; time: string; title: string }[] }
+  | {
+      kind: 'document'
+      image?: string
+      title: string
+      body: string
+      category: string
+      task: number | null
+    }
   | { kind: 'memory'; category?: MemoryCategory; id?: number; body: string; usage?: MemoryUsage }
   | { kind: 'remove'; entity: 'date' | 'memory'; id: number }
 export type Provider =

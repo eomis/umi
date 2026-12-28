@@ -95,8 +95,13 @@ fn help_probe(path: &Path, timeout: Duration) -> Result<Probe, String> {
         models: model_choices(&help),
     })
 }
-pub(super) fn infer(path: &Path, req: &Request, model: Option<&str>) -> Result<String, String> {
-    let result = invoke(path, req, model);
+pub(super) fn infer(
+    path: &Path,
+    req: &Request,
+    model: Option<&str>,
+    usage: &mut Usage,
+) -> Result<String, String> {
+    let result = invoke(path, req, model, usage);
     LAST.store(
         match &result {
             Ok(_) => 1,
@@ -108,7 +113,12 @@ pub(super) fn infer(path: &Path, req: &Request, model: Option<&str>) -> Result<S
     );
     result
 }
-fn invoke(path: &Path, req: &Request, model: Option<&str>) -> Result<String, String> {
+fn invoke(
+    path: &Path,
+    req: &Request,
+    model: Option<&str>,
+    usage: &mut Usage,
+) -> Result<String, String> {
     let mut args = vec![
         "--print",
         "--output-format",
@@ -130,6 +140,7 @@ fn invoke(path: &Path, req: &Request, model: Option<&str>) -> Result<String, Str
     }
     let raw = run(path, &args, req.input.clone(), DEADLINE)?;
     let data: Value = serde_json::from_str(raw.trim()).map_err(|_| "CodeBuddy 输出格式不兼容。")?;
+    *usage = Usage::cli(&data);
     if data["is_error"] == true || data["isError"] == true {
         return Err("CodeBuddy 调用失败，请检查登录和模型配置。".into());
     }
@@ -155,7 +166,8 @@ echo '{"result":"structured result","is_error":false}'
         infer(
             &path,
             &Request::new(&json!({"input":"fixture"})),
-            Some("test")
+            Some("test"),
+            &mut Usage::default()
         )
         .unwrap(),
         "structured result"

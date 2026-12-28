@@ -62,12 +62,9 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .build()
         .into()
 }
+pub(super) const TIMEOUT: &str = "请求超时，请检查连接后手动重试。";
 fn read(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, String> {
-    let mut response = result.map_err(|e| match e {
-        ureq::Error::StatusCode(401 | 403) => "认证失败，请检查密钥或访问权限。",
-        ureq::Error::StatusCode(429) => "服务繁忙或额度不足。",
-        _ => "无法连接服务，请检查服务地址和模型支持。",
-    })?;
+    let mut response = result.map_err(service_error)?;
     if !response.status().is_success() {
         return Err("服务响应异常，已停止请求。".into());
     }
@@ -76,20 +73,50 @@ fn read(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result
         .with_config()
         .limit(1024 * 1024)
         .read_json()
-        .map_err(|_| "模型服务未返回有效数据。".into())
+        .map_err(|e| {
+            match e {
+                ureq::Error::Timeout(_) => TIMEOUT,
+                _ => "模型服务未返回有效数据。",
+            }
+            .into()
+        })
 }
-pub(super) fn completion(base: &str, model: &str, request: &Request) -> Result<String, String> {
+fn service_error(e: ureq::Error) -> &'static str {
+    match e {
+        ureq::Error::Timeout(_) => TIMEOUT,
+        ureq::Error::StatusCode(500..=599) => "服务暂时不可用，请稍后重试。",
+        ureq::Error::StatusCode(401 | 403) => "认证失败，请检查密钥或访问权限。",
+        ureq::Error::StatusCode(429) => "服务繁忙或额度不足。",
+        _ => "无法连接服务，请检查服务地址和模型支持。",
+    }
+}
+pub(super) fn completion(
+    base: &str,
+    model: &str,
+    request: &Request,
+    usage: &mut Usage,
+) -> Result<String, String> {
     let base = endpoint(base)?;
     let key = token(&base)?;
-    complete_at(&base, &key, model, request)
+    complete_at(&base, &key, model, request, usage)
 }
-fn complete_at(base: &str, key: &str, model: &str, request: &Request) -> Result<String, String> {
+fn complete_at(
+    base: &str,
+    key: &str,
+    model: &str,
+    request: &Request,
+    usage: &mut Usage,
+) -> Result<String, String> {
     let chat = request.messages();
     let mut req = agent(DEADLINE).post(format!("{base}/chat/completions"));
     if !key.is_empty() {
         req = req.header("Authorization", format!("Bearer {key}"))
     }
     let data=read(req.send_json(json!({"model":model,"messages":chat,"response_format":{"type":"json_object"},"stream":false})))?;
+    parse_completion(data, usage)
+}
+fn parse_completion(data: Value, usage: &mut Usage) -> Result<String, String> {
+    *usage = Usage::api(&data);
     data["choices"][0]["message"]["content"]
         .as_str()
         .map(String::from)
@@ -147,6 +174,23 @@ mod tests {
         io::{BufRead, BufReader, Read},
         net::TcpListener,
     };
+    #[test]
+    fn failure_then_recovery_without_replaying_input() {
+        for (status, expected) in [(403, "auth"), (429, "limit"), (503, "service")] {
+            let message = read(Err(ureq::Error::StatusCode(status))).unwrap_err();
+            assert_eq!(crate::provider::diagnostics::issue(&message), expected);
+        }
+        let offline = read(Err(ureq::Error::ConnectionFailed)).unwrap_err();
+        assert_eq!(crate::provider::diagnostics::issue(&offline), "offline");
+        let mut usage = Usage::default();
+        let data = json!({"usage":{"prompt_tokens":12,"completion_tokens":0},"choices":[]});
+        assert!(parse_completion(data, &mut usage).is_err());
+        assert_eq!(json!(usage)["input"], 12);
+        assert_eq!(json!(usage)["output"], 0);
+        let reply = json!({"choices":[{"message":{"content":"ok"}}]});
+        assert_eq!(parse_completion(reply, &mut usage).unwrap(), "ok");
+        assert_eq!(usage, Usage::default());
+    }
     #[test]
     fn full_api_path_without_a_cli_or_real_password() {
         use crate::db::{Action, Input, Store};
@@ -247,16 +291,20 @@ mod tests {
             let data: Value = serde_json::from_slice(&buf).unwrap();
             assert_eq!(data["response_format"]["type"], "json_object");
             assert_eq!(data["messages"][1]["content"], r#"{"input":"test"}"#);
-            let response = json!({"choices":[{"message":{"content":"received"}}]}).to_string();
+            let response = json!({"usage":{"prompt_tokens":3,"completion_tokens":5},"choices":[{"message":{"content":"received"}}]}).to_string();
             write!(client,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",response.len(),response).unwrap();
         });
+        let mut usage = Usage::default();
         let response = complete_at(
             &base,
             "fixture",
             "llm",
             &Request::new(&json!({"input":"test"})),
+            &mut usage,
         );
         server.join().unwrap();
         assert_eq!(response.unwrap(), "received");
+        assert_eq!(json!(usage)["input"], 3);
+        assert_eq!(json!(usage)["output"], 5);
     }
 }

@@ -32,10 +32,17 @@ fn ollama_uses_bounded_chat_post() {
         assert_eq!(value["format"]["additionalProperties"], false);
         assert_eq!(value["messages"][0]["role"], "system");
         assert_eq!(value["messages"][1]["content"], r#"{"input":"question"}"#);
-        let reply = r#"{"message":{"content":"received"}}"#;
+        let reply = r#"{"eval_count":7,"prompt_eval_count":11,"message":{"content":"received"}}"#;
         write!(client,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",reply.len(),reply).unwrap();
     });
-    let result = ollama("fixture", &Request::new(&json!({"input":"question"})), port);
+    let mut usage = Usage::default();
+    let result = ollama(
+        "fixture",
+        &Request::new(&json!({"input":"question"})),
+        port,
+        &mut usage,
+    );
+    assert_eq!(json!(usage)["output"], 7);
     server.join().unwrap();
     assert_eq!(result.unwrap(), "received");
 }

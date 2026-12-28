@@ -1,60 +1,197 @@
 name: Release
+run-name: Verify and publish ${{ inputs.tag }}
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Annotated version tag
+        type: string
+        required: true
+      draft:
+        description: GitHub draft ID
+        type: string
+        required: true
 
-permissions:
-  contents: read
-
+permissions: {}
 concurrency:
-  group: release-${{ github.ref }}
+  group: umi-stable-release
   cancel-in-progress: false
 
 jobs:
-  release:
-    if: github.ref_type == 'tag'
+  gate:
+    if: github.repository == 'eomis/umi' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      object: ${{ steps.check.outputs.object }}
+      draft: ${{ steps.check.outputs.draft }}
+      id: ${{ steps.check.outputs.id }}
+      arm: ${{ steps.check.outputs.arm }}
+      intel: ${{ steps.check.outputs.intel }}
+      exe: ${{ steps.check.outputs.exe }}
+      sums: ${{ steps.check.outputs.sums }}
+      windows: ${{ steps.check.outputs.windows }}
+    steps:
+      - &main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - id: check
+        name: Check main ancestry, versions, annotated manifest and exact Desktop push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DRAFT: ${{ inputs.draft }}
+          APPLE_TEAM: ${{ vars.UMI_APPLE_TEAM_ID }}
+          WINDOWS_CERT: ${{ vars.UMI_WINDOWS_CERT_SHA256 }}
+        run: node scripts/release-gate.mjs
+
+  # GitHub restricts draft access to writers. Neither writer checks out a
+  # repository, extracts an archive, runs an installer or executes its contents.
+  transfer:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      fingerprint: ${{ steps.download.outputs.fingerprint }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - id: download
+        name: Read only the four pinned draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          DRAFT: ${{ needs.gate.outputs.draft }}
+          ARM: ${{ needs.gate.outputs.arm }}
+          INTEL: ${{ needs.gate.outputs.intel }}
+          EXE: ${{ needs.gate.outputs.exe }}
+          SUMS: ${{ needs.gate.outputs.sums }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/releases/$DRAFT" > draft.json
+          jq -e --arg tag "$TAG" '.draft and (.prerelease == false) and .tag_name == $tag and (.assets|length == 4)' draft.json
+          mkdir candidate
+          download() {
+            local id
+            id=$(jq -er --arg name "$1" --arg hash "sha256:$2" '.assets[] |
+              select(.name==$name and .digest==$hash and .state=="uploaded" and .size>0 and .size<=536870912) | .id' draft.json)
+            [[ $id =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "$repo/releases/assets/$id" > "candidate/$1"
+            printf '%s  %s\n' "$2" "candidate/$1" | sha256sum -c -
+          }
+          download "UMI-${TAG#v}-macos-arm64.zip" "$ARM"
+          download "UMI-${TAG#v}-macos-x86_64.zip" "$INTEL"
+          download "UMI-${TAG#v}-windows-x86_64-setup.exe" "$EXE"
+          download SHA256SUMS.txt "$SUMS"
+          fingerprint=$(jq -cS '[.assets[]|{id,name,digest,state,size}]|sort_by(.id)' draft.json | sha256sum | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: candidate/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  mac:
+    needs: [gate, transfer]
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *main
+      - &candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.transfer.outputs.artifact }}
+          path: candidate
+          merge-multiple: true
+      - name: Require Developer ID, hardened runtime, Gatekeeper and stapled tickets
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+          APPLE_TEAM: ${{ vars.UMI_APPLE_TEAM_ID }}
+          ARM: ${{ needs.gate.outputs.arm }}
+          INTEL: ${{ needs.gate.outputs.intel }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$ARM" "candidate/UMI-${TAG#v}-macos-arm64.zip" "$INTEL" "candidate/UMI-${TAG#v}-macos-x86_64.zip" | shasum -a 256 -c -
+          bash scripts/verify-macos.sh "${TAG#v}" candidate "$APPLE_TEAM"
+
+  windows:
+    needs: [gate, transfer]
+    runs-on: windows-2025
+    timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
+    steps:
+      - *main
+      - *candidate
+      - name: Collect same-commit Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP: ${{ needs.gate.outputs.id }}
+        run: gh run download "$env:DESKTOP" --repo "$env:GITHUB_REPOSITORY" --name umi-Windows-X64 --dir desktop
+      - name: Verify Windows version, payload and signing policy
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+          WINDOWS_CERT: ${{ vars.UMI_WINDOWS_CERT_SHA256 }}
+          EXE_HASH: ${{ needs.gate.outputs.exe }}
+        shell: pwsh
+        run: ./scripts/verify-windows.ps1
+
+  publish:
+    needs: [gate, transfer, mac, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check tag and version
-        run: |
-          node scripts/release-version.mjs "$GITHUB_REF_NAME"
-          git merge-base --is-ancestor HEAD origin/main
-          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/manifest"
-      - name: Prepare GitHub draft
+      - name: Recheck immutable identities and publish the verified draft
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          OBJECT: ${{ needs.gate.outputs.object }}
+          DRAFT: ${{ needs.gate.outputs.draft }}
+          WINDOWS: ${{ needs.gate.outputs.windows }}
+          FINGERPRINT: ${{ needs.transfer.outputs.fingerprint }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft"; then
-            grep -qx true "$RUNNER_TEMP/draft"
-          else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "UMI $GITHUB_REF_NAME" --notes "Awaiting verified packages."
-          fi
-      - name: Collect installer from Desktop on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in {1..120}; do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0] | [.id, .status, .conclusion] | @tsv')
-            read -r id state result <<< "$run"
-            if [[ "$state" == completed ]]; then
-              echo "Desktop run $id finished with $result"
-              test "$result" = success
-              gh run download "$id" --name umi-Windows-X64 --dir "$RUNNER_TEMP/windows"
-              exit 0
-            fi
-            sleep 30
-          done
-          echo 'No successful Desktop build for this commit' >&2
-          exit 1
-      - name: Verify signed archives and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-release.sh
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api --paginate --slurp "$repo/releases?per_page=100" | jq -e --arg tag "$TAG" '
+            def version: .[1:]|split(".")|map(tonumber);
+            all(.[][] | select(.draft==false and .prerelease==false and (.tag_name|test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))); (.tag_name|version)<($tag|version))'
+          gh api "$repo/releases/$DRAFT" > draft.json
+          jq -e --arg tag "$TAG" '.draft and (.prerelease == false) and .tag_name == $tag' draft.json
+          actual=$(jq -cS '[.assets[]|{id,name,digest,state,size}]|sort_by(.id)' draft.json | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$FINGERPRINT"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$OBJECT"
+          case "$WINDOWS" in
+            unsigned) status='Unsigned installer. Check SmartScreen warnings. / 安装包未签名，请留意 SmartScreen 提示。' ;;
+            authenticode) status='Verified Authenticode signature. / 已核验 Authenticode 签名。' ;;
+            *) exit 1 ;;
+          esac
+          cat > notes.md <<EOF
+          **macOS** · Apple Silicon → arm64.zip · Intel → x86_64.zip
+
+          Developer ID signed and notarized by Apple. / 已使用 Developer ID 签名并通过 Apple 公证。
+
+          **Windows x64** · setup.exe
+
+          $status
+
+          [User guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/guide.md) · [使用指南](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/guide.zh-CN.md)
+          EOF
+          gh api -X PATCH "$repo/releases/$DRAFT" -f name="UMI $TAG" -F body=@notes.md -F draft=false -f make_latest=true |
+            jq -e --arg tag "$TAG" '.draft==false and .tag_name==$tag'

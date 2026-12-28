@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 // SQLite unicode61 treats unsegmented Chinese as a single word. Feed explicit
 // overlapping pairs plus whole Latin words, never a raw MATCH expression.
-fn terms(s: &str) -> BTreeSet<String> {
+pub(super) fn terms(s: &str) -> BTreeSet<String> {
     let mut tokens = BTreeSet::new();
     let mut previous = None;
     let mut word = String::new();
@@ -115,12 +115,11 @@ pub(super) fn edit(
     {
         return Err(Error::ProfileLimit);
     }
-    if tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM memories WHERE body=? AND id IS NOT ?)",
-        params![body, id],
-        |r| r.get::<_, bool>(0),
-    )? {
-        return Err(Error::MemoryDuplicate);
+    let mut others = tx.prepare("SELECT body FROM memories WHERE id IS NOT ?")?;
+    for existing in others.query_map([id], |row| row.get::<_, String>(0))? {
+        if patterns::signature(&existing?) == patterns::signature(body) {
+            return Err(Error::MemoryDuplicate);
+        }
     }
     patterns::clear_match(tx, body)?;
     let key = if let Some(id) = id {
@@ -158,35 +157,17 @@ pub(super) fn recall<'a>(
         keywords.extend(terms(&task.title))
     }
     // Short references often carry little lexical evidence on their own.
-    if scope.is_none()
-        && text.chars().count() <= 20
-        && [
-            "那天",
-            "那次",
-            "那就",
-            "之前",
-            "照旧",
-            "上次",
-            "还是这样",
-            "接着",
-            "同样",
-            "那时候",
-        ]
-        .iter()
-        .any(|s| text.contains(s))
-    {
-        if let Some(m) = w
-            .messages
-            .iter()
-            .rev()
-            .skip(1)
-            .find(|m| m.role == "user" && !m.undone && !w.retired.contains(&m.id))
-        {
+    if scope.is_none() && crate::context::continuation(text) {
+        let mut turns = w.messages.iter().rev().skip(1).take(8);
+        if let Some(m) = turns.find(|m| {
+            m.role == "user"
+                && m.task.is_none()
+                && !m.undone
+                && !w.retired.contains(&m.id)
+                && !crate::context::continuation(&crate::context::instruction(&m.body))
+        }) {
             keywords.extend(terms(
-                &m.body
-                    .split("\n\n引用资料《")
-                    .next()
-                    .unwrap_or_default()
+                &crate::context::instruction(&m.body)
                     .chars()
                     .take(180)
                     .collect::<String>(),
@@ -246,7 +227,19 @@ pub(super) fn recall<'a>(
             }
         }
     }
-    Ok(profile)
+    // Manual and always-on entries win over automatic evidence. Keep the
+    // original relevance order within each class.
+    profile.sort_by_key(|m| (m.usage != "always", m.message.is_some()));
+    let mut selected: Vec<&Memory> = vec![];
+    for item in profile {
+        if !selected
+            .iter()
+            .any(|m| patterns::conflicts(&m.body, &item.body))
+        {
+            selected.push(item);
+        }
+    }
+    Ok(selected)
 }
 
 #[cfg(test)]

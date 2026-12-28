@@ -4,6 +4,7 @@ import UmiMark from './ui/UmiMark.vue'
 import { computed, ref } from 'vue'
 import { Pencil, Plus, Boxes } from '@lucide/vue'
 import Dialog from './ui/Dialog.vue'
+import ToolsSettings from './ToolsSettings.vue'
 import { sourceName, type Worker } from './domain'
 import { workers, sources, example } from './prefs'
 import { availableSources, matches, providerLabel } from './providers'
@@ -119,6 +120,11 @@ function remove() {
   </div>
   <small class="notice" v-if="example">{{ tr('theDemoRunsWithoutModelsOrAgents') }}</small>
   <small class="notice" v-else-if="!source">{{ tr('connectAModelToDelegateWork') }}</small>
+  <div v-if="!example" class="pref-section line">
+    <h3 class="grow">{{ tr('taskTools') }}</h3>
+    <ToolsSettings />
+  </div>
+  <p v-if="!example" class="pref-note">{{ tr('toolIntro') }}</p>
   <Dialog
     v-if="editor"
     :title="index < 0 ? tr('newAgent') : tr('editAgent')"

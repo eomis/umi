@@ -23,7 +23,11 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "check:quick": "npm run format:check && npm run lint && npm run typecheck && npm test",
-    "verify": "npm run check && npm run native:check && npm run test:native-ui"
+    "verify": "npm run check && npm run native:check && npm run test:native-ui",
+    "eval": "node scripts/eval.mjs",
+    "eval:bench": "node scripts/eval.mjs bench",
+    "release": "node scripts/release.mjs",
+    "test:release": "node --test scripts/release.test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.12.0",

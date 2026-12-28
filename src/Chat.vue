@@ -20,6 +20,7 @@ import {
   PanelsTopLeft,
   CalendarDays,
 } from '@lucide/vue'
+import { linkMessages, rankForReview } from './focus'
 import { workspace } from './workspace'
 import {
   states,
@@ -53,38 +54,37 @@ const draft = saved('chat', ''),
 const refTask = saved('thread', 0),
   refDoc = saved('paper', 0)
 const current = computed(() => data.value.tasks.find((t) => t.id === refTask.value && !t.archived))
-const attachment = computed(() => data.value.docs.find((d) => d.id === refDoc.value))
+const dismissedNote = saved('dismissedFirstNote', false)
+const attachment = computed(() => data.value.docs.find((d) => !d.image && d.id === refDoc.value))
 const visible = computed(() => data.value.messages.slice(-limit.value))
-const links = computed(() => {
-  const keys = new Map<number, Task>()
-  for (const t of data.value.tasks) if (t.source) keys.set(t.source, t)
-  for (const m of data.value.messages) {
-    const task = data.value.tasks.find((t) => t.id === m.task)
-    if (task) keys.set(m.id, task)
-  }
-  return keys
-})
+const links = computed(() => linkMessages(data.value.tasks, visible.value))
 const linkedDate = (m: Message) => data.value.dates.find((d) => d.id === m.run?.date)
 const linkedDoc = (m: Message) => data.value.docs.find((d) => d.id === m.run?.document)
 const latest = computed(() => data.value.messages.at(-1))
-const start = ref(dayKey(new Date()))
-const timer = window.setInterval(() => {
-  start.value = dayKey(new Date())
-}, 60000)
-onBeforeUnmount(() => window.clearInterval(timer))
-const firstDate = (t: Task) =>
-  data.value.dates
-    .filter((d) => d.task === t.id && d.day >= start.value)
-    .sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))[0]
+const now = ref(new Date())
+const start = computed(() => dayKey(now.value))
+function syncClock() {
+  now.value = new Date()
+}
+const timer = window.setInterval(syncClock, 60000)
+window.addEventListener('focus', syncClock)
+onBeforeUnmount(() => {
+  window.clearInterval(timer)
+  window.removeEventListener('focus', syncClock)
+})
 const tasks = computed(() =>
-  props.mine
-    .map((t) => ({ t, date: firstDate(t) }))
-    .sort(
-      (a, b) =>
-        (a.date?.day ?? 'z').localeCompare(b.date?.day ?? 'z') ||
-        (a.date?.time ?? '').localeCompare(b.date?.time ?? ''),
-    ),
+  rankForReview(props.mine, data.value.dates, start.value, now.value.toTimeString().slice(0, 5)),
 )
+function dateText(d: CalendarEntry, overdue: boolean) {
+  const day = d.day === start.value ? tr('today') : shortDay(new Date(d.day + 'T12:00'))
+  return (
+    (overdue ? tr('focusOverdue') + ' · ' : '') +
+    day +
+    ' ' +
+    d.time +
+    (d.kind === '截止' && !overdue ? tr('due') : '')
+  )
+}
 const active = computed(() => data.value.tasks.filter((t) => !t.archived && t.status === 'active'))
 const digest = computed(
   () =>
@@ -224,7 +224,7 @@ function origin(id: number) {
   )
   void nextTick(() => document.getElementById('message-' + id)?.scrollIntoView({ block: 'center' }))
 }
-defineExpose({ origin })
+defineExpose({ origin, compose: () => input.value?.focus() })
 </script>
 <template>
   <main id="main" ref="feed" :class="{ first: !visible.length && !mine.length }">
@@ -242,7 +242,7 @@ defineExpose({ origin })
             </div>
             <div class="requests">
               <button
-                v-for="{ t } in tasks.slice(0, 3)"
+                v-for="{ t, date, overdue } in tasks.slice(0, 3)"
                 :key="t.id"
                 class="askLine"
                 @click="emit('open', t.id)"
@@ -250,12 +250,30 @@ defineExpose({ origin })
                 <CircleDot class="i" :size="16" /><span class="grow"
                   ><b>{{ t.properties?.下一步 || t.title }}</b
                   ><small>{{ t.properties?.下一步 ? t.title : t.description }}</small></span
+                ><span class="at" v-if="date" :class="{ today: overdue || date.day === start }">{{
+                  dateText(date, overdue)
+                }}</span
                 ><ChevronRight class="i" :size="15" />
               </button>
             </div>
           </div>
         </article>
-        <h1 v-else class="intro"><UmiMark wordmark :size="62" /></h1>
+        <div v-else>
+          <h1 class="intro"><UmiMark wordmark :size="62" /></h1>
+          <p
+            v-if="
+              !dismissedNote &&
+              !data.tasks.length &&
+              !data.docs.length &&
+              !data.dates.length &&
+              !example
+            "
+            class="first-note"
+          >
+            {{ tr('firstNote') }}
+            <button class="ghost" @click="dismissedNote = true">{{ tr('dismissNote') }}</button>
+          </p>
+        </div>
       </template>
       <template v-for="(m, index) in visible" :key="m.id">
         <div class="dayline" v-if="!index || day(m.created) !== day(visible[index - 1]?.created)">
@@ -306,18 +324,16 @@ defineExpose({ origin })
               <div class="requests">
                 <button
                   class="askLine"
-                  v-for="{ t, date } in tasks.slice(0, 3)"
+                  v-for="{ t, date, overdue } in tasks.slice(0, 3)"
                   :key="t.id"
                   @click="emit('open', t.id)"
                 >
                   <CircleDot class="i" :size="16" /><span class="grow"
                     ><b>{{ t.properties?.下一步 || t.title }}</b
                     ><small>{{ t.properties?.下一步 ? t.title : t.description }}</small></span
-                  ><span class="at" v-if="date" :class="{ today: date.day === start }"
-                    >{{
-                      date.day === start ? tr('today') : shortDay(new Date(date.day + 'T12:00'))
-                    }}
-                    {{ date.time }}{{ date.kind === '截止' ? tr('due') : '' }}</span
+                  ><span class="at" v-if="date" :class="{ today: overdue || date.day === start }">{{
+                    dateText(date, overdue)
+                  }}</span
                   ><ChevronRight class="i" :size="15" />
                 </button>
                 <button v-if="tasks.length > 3" class="quiet" @click="choose('mine')">
@@ -494,18 +510,20 @@ defineExpose({ origin })
       <input type="search" autofocus v-model="query" :placeholder="tr('search')" />
       <template v-if="picker === 'doc'"
         ><button
-          v-for="d in data.docs.filter((d) => d.title.includes(query))"
+          v-for="d in data.docs.filter((d) => !d.image && d.title.includes(query))"
           :key="d.id"
           class="row"
           @click="attach(d)"
         >
           {{ d.title }}
         </button>
-        <div v-if="!data.docs.length" class="empty">{{ tr('noFilesYet') }}</div></template
+        <div v-if="!data.docs.some((d) => !d.image)" class="empty">
+          {{ tr('noFilesYet') }}
+        </div></template
       >
       <template v-else>
         <button
-          v-for="t in (picker === 'mine' ? mine : data.tasks).filter(
+          v-for="t in (picker === 'mine' ? tasks.map(({ t }) => t) : data.tasks).filter(
             (t) => !t.archived && t.title.includes(query),
           )"
           :key="t.id"
@@ -524,3 +542,20 @@ defineExpose({ origin })
     </div>
   </Dialog>
 </template>
+<style scoped>
+.first-note {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 12px auto 0;
+  max-width: 42ch;
+  line-height: 1.6;
+}
+.first-note button {
+  font-size: 12px;
+  padding: 2px 5px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+</style>

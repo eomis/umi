@@ -214,13 +214,28 @@ export function applyExample(db: Workspace, a: Action) {
       if (a.space != null) t.space = a.space || null
       return t.id
     }
+    case 'importCalendar': {
+      let count = 0
+      for (const e of a.events) {
+        if (
+          db.dates.some(
+            (d) => d.uid === e.uid || (d.title === e.title && d.day === e.day && d.time === e.time),
+          )
+        )
+          continue
+        db.dates.push({ ...e, id: next(db.dates), kind: '日程', task: null })
+        count++
+      }
+      return count
+    }
     case 'document': {
       const id = next(db.docs)
       db.docs.unshift({
         id,
         kind: a.category,
         title: a.title,
-        body: a.body,
+        body: a.image || a.body,
+        image: !!a.image,
         created: now,
         task: a.task,
       })
@@ -232,10 +247,19 @@ export function applyExample(db: Workspace, a: Action) {
       return id
     }
     case 'date': {
+      const uid = db.dates.find((d) => d.id === a.id)?.uid
       const id = a.id ?? next(db.dates)
       db.dates = db.dates
         .filter((d) => d.id !== id)
-        .concat({ id, title: a.title, day: a.day, time: a.time, kind: a.category, task: a.task })
+        .concat({
+          uid,
+          id,
+          title: a.title,
+          day: a.day,
+          time: a.time,
+          kind: a.category,
+          task: a.task,
+        })
       return id
     }
     case 'learning':

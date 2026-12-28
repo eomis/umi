@@ -12,6 +12,8 @@ Use the same solid cat silhouette in the title bar, task comments and app icon. 
 
 Run `npm run icons` on macOS with librsvg and iconutil to rebuild PNG, ICO and ICNS resources. Normal builds use the checked-in assets.
 
+Profile photos stay local and are included in [manual backups](backups.md).
+
 ## Migrating from 0.6
 
 Quit the old app and back up first. On first launch, UMI attempts to import an existing local database including pending WAL data. An existing destination database takes precedence. Each installation then has an independent database. Changes do not sync back.

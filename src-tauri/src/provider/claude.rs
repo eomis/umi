@@ -29,7 +29,12 @@ pub(super) fn probe(path: &Path) -> Result<Probe, String> {
         models: aliases(),
     })
 }
-pub(super) fn infer(path: &Path, req: &Request, model: Option<&str>) -> Result<String, String> {
+pub(super) fn infer(
+    path: &Path,
+    req: &Request,
+    model: Option<&str>,
+    usage: &mut Usage,
+) -> Result<String, String> {
     let schema = req.schema.to_string();
     let mut args = vec![
         "--print",
@@ -52,12 +57,18 @@ pub(super) fn infer(path: &Path, req: &Request, model: Option<&str>) -> Result<S
     if let Some(m) = model.filter(|x| !x.is_empty()) {
         args.extend(["--model", model_name(m)?])
     }
-    let raw = run(path, &args, req.input.clone(), DEADLINE)
-        .map_err(|_| "Claude Code 调用失败，请检查 claude auth status 和模型配置。")?;
-    parse(&raw)
+    let raw = run(path, &args, req.input.clone(), DEADLINE).map_err(|e| match e.as_str() {
+        "本机 CLI 未按时完成，输入已保留。"
+        | "服务暂时限流，请稍后重试。"
+        | "本机 CLI 尚未登录，请先完成登录。"
+        | "当前模型额度已用尽，请切换模型或等待额度恢复。" => e,
+        _ => "Claude Code 调用失败，请检查 claude auth status 和模型配置。".into(),
+    })?;
+    parse(&raw, usage)
 }
-fn parse(raw: &str) -> Result<String, String> {
+fn parse(raw: &str, usage: &mut Usage) -> Result<String, String> {
     let data: Value = serde_json::from_str(raw.trim()).map_err(|_| "Claude Code 输出格式无效。")?;
+    *usage = Usage::cli(&data);
     if data["is_error"] == true {
         return Err("Claude Code 未返回有效结果。".into());
     }
@@ -72,8 +83,16 @@ fn parse(raw: &str) -> Result<String, String> {
 #[test]
 fn envelope() {
     assert_eq!(
-        parse(r#"{"structured_output":{"action":"none"},"result":""}"#).unwrap(),
+        parse(
+            r#"{"structured_output":{"action":"none"},"result":""}"#,
+            &mut Usage::default()
+        )
+        .unwrap(),
         r#"{"action":"none"}"#
     );
-    assert!(parse(r#"{"is_error":true,"result":"oops"}"#).is_err());
+    assert!(parse(
+        r#"{"is_error":true,"result":"oops"}"#,
+        &mut Usage::default()
+    )
+    .is_err());
 }

@@ -54,7 +54,9 @@ test('本机 CLI 可选模型、回到默认、填写 ID，昵称随主请求传
   await click('设置')
   await expect(page.locator('.pref-feature')).toContainText('custom-name')
   await click('个人与权限')
-  await page.locator('input[type=file]').setInputFiles('src-tauri/icons/32x32.png')
+  await page
+    .locator('input[type=file][accept^="image/"]')
+    .setInputFiles('src-tauri/icons/32x32.png')
   await expect(page.locator('.avatar-picker img')).toBeVisible()
   await click('修改昵称')
   await page.getByLabel('昵称', { exact: true }).fill('小林')

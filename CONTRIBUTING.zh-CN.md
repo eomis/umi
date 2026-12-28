@@ -2,6 +2,12 @@
 
 [English](CONTRIBUTING.md) · **简体中文**
 
+## 提交贡献
+
+先查看[桌面版开发计划](docs/roadmap.zh-CN.md)中的范围和验收条件。把仓库 Fork 到自己的账号，在分支上完成修改，运行 `npm run verify`，再向上游的 `main` 提交 PR。运行 `npm run bundle -- --ci` 即可生成测试包，无需 Apple 开发者账号或发布凭据。
+
+维护者负责[正式版本](docs/releasing.zh-CN.md)的签名和公证。补丁、日志、测试数据和 PR 中都不能包含凭据。请勿在持有发布凭据的环境中运行贡献者分支。
+
 ## 语言和文档
 
 代码标识符和注释使用英文。界面文案同步添加到 [英文](src/i18n/en.json) 和 [简体中文](src/i18n/zh-CN.json) 资源，使用 tr() 渲染。原有的数据库枚举和协议字段仅在展示时转换。保留测试原文、真实语境的输入与提示词。更新文档时同步两种语言，检查链接和截图，禁止放入个人资料。
@@ -45,7 +51,7 @@
 
 ## CI 与排错
 
-向 main 推送、提交 PR 或手动触发时，[Desktop](.github/workflows/desktop.yml) 会在 Linux 上独立检查格式、lint、类型和单元测试。macOS 与 Windows 分别进行构建、界面测试、原生检查、系统窗口验证和打包。产物位于 `src-tauri/target/release/bundle`。一个平台失败不会取消另一个平台的任务。
+向 `main` 或 `integration/desktop-assistant` 推送、提交 PR 或手动触发时，[Desktop](.github/workflows/desktop.yml) 会在 Linux 上独立检查格式、lint、类型和单元测试。macOS 与 Windows 分别进行构建、界面测试、原生检查、系统窗口验证和打包。产物位于 `src-tauri/target/release/bundle`。一个平台失败不会取消另一个平台的任务。
 
 浏览器用例失败后，五天内可在对应运行页下载 Playwright 轨迹。解压后运行 `npx playwright show-trace path/to/trace.zip`。例如，用 `npm run test:ui -- recovery.spec.ts -g "日期和时间"` 复现日程表单用例。比较控件位置时，在同一帧测量，检查实际排版要求，避免精确比较小数像素。
 

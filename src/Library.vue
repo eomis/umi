@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue'
 import { dayKey, formatTime, type CalendarEntry, type Material } from './domain'
 import { workspace } from './workspace'
+import CalendarFiles from './CalendarFiles.vue'
 import Dialog from './ui/Dialog.vue'
 import SpaceLabel from './ui/SpaceLabel.vue'
 defineProps<{ page: 'agenda' | 'files' }>()
@@ -111,6 +112,7 @@ const types = computed(() => ['全部', ...new Set(data.value.docs.map((d) => d.
       </button>
       <button class="btn" @click="date = new Date()">{{ tr('today') }}</button>
       <span class="grow" />
+      <CalendarFiles @select="date = new Date($event + 'T12:00')" />
       <div class="cal-switch">
         <button :aria-pressed="mode === 'month'" @click="mode = 'month'">
           {{ tr('month') }}</button><button :aria-pressed="mode === 'week'" @click="mode = 'week'">

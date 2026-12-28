@@ -30,6 +30,74 @@ fn mentioned(text: &str, name: &str) -> bool {
         })
 }
 
+// Automatic routing needs both a configured worker and a current request for
+// writing. A quoted mention, a status check or a command to send is insufficient.
+fn text_work(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    let has = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
+    !has(&[
+        "帮我发送",
+        "帮我发给",
+        "直接发送",
+        "直接发给",
+        "代发",
+        "代我提交",
+        "自动发布",
+        "send it",
+        "send this",
+        "send the",
+        "send an",
+        "发邮件",
+        "发送邮件",
+        "发消息",
+        "代我发",
+        "post it",
+        "publish it",
+        "do not",
+        "don't",
+        "不要",
+        "别让",
+    ]) && has(&[
+        "写",
+        "整理",
+        "起草",
+        "提纲",
+        "润色",
+        "改稿",
+        "归纳",
+        "总结",
+        "汇总",
+        "梳理",
+        "翻译",
+        "校对",
+        "审阅",
+        "分析",
+        "生成",
+        "提炼",
+        "拟一份",
+        "列出",
+        "制作",
+        "拟稿",
+        "概括",
+        "改写",
+        "对比",
+        "draft",
+        "write",
+        "summar",
+        "outline",
+        "translate",
+        "polish",
+        "analy",
+        "review",
+        "revise",
+        "prepare",
+        "compose",
+        "edit ",
+        "compare",
+        "organize",
+    ])
+}
+
 pub fn route(
     context: &Value,
     main: Provider,
@@ -38,7 +106,7 @@ pub fn route(
 ) -> Result<(String, Option<Draft>), String> {
     let mut request = context.clone();
     let input = context["input"].as_str().unwrap_or_default();
-    let instruction = input.split("\n\n引用资料《").next().unwrap_or_default();
+    let instruction = crate::context::instruction(input);
     let mut allowed = workers
         .into_iter()
         .filter(|w| {
@@ -49,15 +117,18 @@ pub fn route(
                 && w.prompt.chars().count() <= 1000
         })
         .collect::<Vec<_>>();
-    let named = allowed.iter().any(|w| mentioned(instruction, &w.name));
+    let named = allowed.iter().any(|w| mentioned(&instruction, &w.name));
     allowed.retain(|w| {
         if named {
-            mentioned(instruction, &w.name)
+            mentioned(&instruction, &w.name)
         } else {
             w.automatic && !instruction.contains('@')
         }
     });
-    if crate::db::hesitant(instruction) {
+    let work = allowed.iter().fold(instruction.clone(), |text, w| {
+        text.replace(&format!("@{}", w.name), "")
+    });
+    if crate::db::hesitant(&instruction) || !text_work(&work) {
         allowed.clear()
     }
     if named && allowed.len() > 1 {
@@ -101,6 +172,13 @@ pub fn route(
                     .find(|t| t["id"] == id && t["archived"] == false && t["status"] != "done")
             })
             .ok_or("没有可委派的事项。")?;
+        if scope.is_none()
+            && !t["title"]
+                .as_str()
+                .is_some_and(|title| instruction.to_lowercase().contains(&title.to_lowercase()))
+        {
+            return Err("请先确认委派事项。".into());
+        }
         tasks.push(t);
     } else if context["mode"] != "chat"
         || json["title"].as_str().is_none_or(|s| s.trim().is_empty())
@@ -109,6 +187,13 @@ pub fn route(
     }
     let worker = allowed.remove(0);
     let source = format!("{} · {}", worker.name, worker.provider.label());
+    // The main provider can read an explicit attachment. Only forward it
+    // when the user also selected both its task and a named recipient.
+    let input = if named && scope.is_some() {
+        input
+    } else {
+        &instruction
+    };
     let scoped = json!({"mode":"worker","scope":target,"input":input,"resume":worker.resume,"instructions":worker.prompt,"tasks":tasks,"localTime":context["localTime"]});
     let output = call(worker.provider, &scoped)?;
     let data: Value = serde_json::from_str(&output).map_err(|_| "Agent 未返回有效资料。")?;

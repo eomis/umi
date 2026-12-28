@@ -10,6 +10,14 @@ pub enum Input {
     Chat(i64),
     Comment { task: i64, id: i64 },
 }
+impl Input {
+    fn comment_id(self) -> Option<i64> {
+        match self {
+            Self::Comment { id, .. } => Some(id),
+            Self::Chat(_) => None,
+        }
+    }
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Decision {
@@ -53,16 +61,7 @@ pub fn inspect_target(body: &str) -> Option<i64> {
         .map(|d| d.task)
 }
 pub fn hesitant(raw: &str) -> bool {
-    let raw = raw
-        .split("\n\n引用资料《")
-        .next()
-        .unwrap_or_default()
-        .to_lowercase();
-    let request = raw
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('>'))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let request = instruction(raw).to_lowercase();
     matches_any(
         &request,
         &[
@@ -88,6 +87,16 @@ pub fn hesitant(raw: &str) -> bool {
             "先不",
             "暂不",
             "别再",
+            "不打扰",
+            "别打扰",
+            "先停",
+            "no need",
+            "do nothing",
+            "just discussing",
+            "leave it",
+            "stop reminding",
+            "not now",
+            "don’t",
             "无需",
             "不必",
             "别让",
@@ -148,8 +157,9 @@ pub struct Draft {
     pub source: String,
 }
 mod actions;
-mod history;
-use crate::context::Budget;
+pub(super) mod history;
+mod selection;
+use crate::context::{instruction, Budget};
 struct Snapshot<'a> {
     recalled: Vec<&'a Memory>,
     learning: bool,
@@ -159,6 +169,7 @@ struct Snapshot<'a> {
     scope: Option<i64>,
     tasks: Vec<&'a Task>,
     context: Value,
+    clarify: Option<String>,
 }
 fn short(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -193,7 +204,10 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
             (c.body.as_str(), Some(task), "comment")
         }
     };
-    let query = norm(text);
+    let request = instruction(text);
+    let selected = selection::resolve(w, &request, scope);
+    let scope = selected.scope;
+    let query = norm(&request);
     let grams: HashSet<_> = query.chars().zip(query.chars().skip(1)).collect();
     let last = if mode == "chat" {
         history::latest_task(w)
@@ -203,7 +217,7 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
     // Keep the raw history local. Only matching summaries enter the candidate window.
     let mut evidence = std::collections::HashMap::<i64, usize>::new();
     let mut rank = |id: i64, body: &str| {
-        let text = norm(&short(body, 1000));
+        let text = norm(&instruction(body));
         let score = text
             .chars()
             .zip(text.chars().skip(1))
@@ -214,13 +228,18 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
         *best = (*best).max(score);
     };
     if scope.is_none() {
-        for c in w.comments.iter().filter(|c| !c.undone) {
+        let queued = w.jobs.iter().map(|j| j.input).collect::<HashSet<_>>();
+        for c in w
+            .comments
+            .iter()
+            .filter(|c| c.role == "user" && !c.undone && !queued.contains(&c.id))
+        {
             rank(c.task, &c.body)
         }
         for m in w
             .messages
             .iter()
-            .filter(|m| !m.undone && !w.retired.contains(&m.id))
+            .filter(|m| m.role == "user" && !m.undone && !w.retired.contains(&m.id))
         {
             if let Some(id) = m.task {
                 rank(id, &m.body)
@@ -238,7 +257,7 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
     let mut tasks = w
         .tasks
         .iter()
-        .filter(|t| scope.map_or(!t.archived, |id| id == t.id))
+        .filter(|t| !t.archived && scope.is_none_or(|id| id == t.id))
         .collect::<Vec<_>>();
     if scope.is_some() && tasks.is_empty() {
         return Err(Error::Conflict);
@@ -251,10 +270,7 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
             .filter(|pair| grams.contains(pair))
             .count();
         std::cmp::Reverse((
-            ["u", "m"].iter().any(|prefix| {
-                query.contains(&format!("{prefix}{:03}", t.id))
-                    || query.contains(&format!("{prefix}{}", t.id))
-            }) || (!name.is_empty() && query.contains(&name)),
+            !name.is_empty() && query.contains(&name),
             score * 3 + evidence.get(&t.id).copied().unwrap_or_default(),
             last == Some(t.id),
             t.status != "done",
@@ -262,43 +278,29 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
         ))
     });
     tasks.truncate(12);
+    // Candidate cards are identifiers, not permission to read a different
+    // task's comments. Scoped reads below use a fresh, revision-checked view.
     let items = tasks
         .iter()
         .map(|t| {
-            let mut comments = w
-                .comments
-                .iter()
-                .rev()
-                .filter(|c| c.task == t.id && !c.undone)
-                .filter(|c| !matches!(input,Input::Comment{id,..} if c.id==id))
-                .take(if scope.is_some() { 6 } else { 1 })
-                .map(|c| json!({"role":c.role,"body":short(&c.body,380)}))
-                .collect::<Vec<_>>();
-            comments.reverse();
-            let properties = t
-                .properties
-                .iter()
-                .take(8)
-                .map(|(key, value)| (key, short(value, 100)))
-                .collect::<std::collections::BTreeMap<_, _>>();
-            let checklist = t
-                .checklist
-                .iter()
-                .take(12)
-                .map(|v| json!({"text":short(&v.text,120),"done":v.done}))
-                .collect::<Vec<_>>();
             json!({
-                "space":t.space,"parent":t.parent,"id":t.id, "revision":t.revision, "title":t.title, "status":t.status, "archived":t.archived,
-                "description":short(&t.description,if scope.is_some(){3500}else{420}),
-                "comments":comments, "properties":properties, "checklist":checklist
+                "space":t.space,"parent":t.parent,"id":t.id,"revision":t.revision,"title":t.title,
+                "status":t.status,"archived":t.archived
             })
         })
         .collect::<Vec<_>>();
+    let current = selection::input(w, text, scope);
     let context = json!({
-        "mode":mode, "scope":scope, "input":text, "tasks":items,
+        "mode":mode, "scope":scope, "input":current, "tasks":items,
         "chat":[]
     });
     let mut context = context;
+    if let Some(previous) = selected.previous {
+        context["clarifiedRequest"] = json!(previous);
+    }
+    if current != text {
+        context["contextTrimmed"] = json!(true);
+    }
     if mode == "chat" && scope.is_none() {
         context["spaces"] = json!(w.spaces.iter().take(24).collect::<Vec<_>>());
     }
@@ -311,6 +313,7 @@ fn capture<'a>(w: &'a Workspace, input: Input) -> Result<Snapshot<'a>> {
         scope,
         tasks,
         context,
+        clarify: selected.clarify,
     })
 }
 
@@ -332,9 +335,39 @@ impl Store {
     ) -> std::result::Result<(), String> {
         self.execute(input, source, Budget::window(None), |ctx, _| infer(ctx))
     }
-    /// Resume a text draft only when that Agent was specifically allowed to read it.
-    pub(crate) fn prior_draft(&self, task: i64) -> Result<Option<Value>> {
-        jobs::prior(&*self.lock()?, task)
+    pub(crate) fn task_detail(
+        &self,
+        id: i64,
+        revision: i64,
+        input: Input,
+        query: &str,
+        room: Budget,
+    ) -> Result<Value> {
+        jobs::detail(
+            &*self.lock()?,
+            id,
+            Some(revision),
+            input.comment_id(),
+            query,
+            room,
+        )
+    }
+    pub(crate) fn worker_context(
+        &self,
+        ctx: &mut Value,
+        id: i64,
+        revision: i64,
+        input: Input,
+        budget: Budget,
+    ) -> Result<()> {
+        jobs::hydrate(
+            &*self.lock()?,
+            ctx,
+            id,
+            Some(revision),
+            input.comment_id(),
+            budget,
+        )
     }
     pub fn execute(
         &self,
@@ -357,8 +390,9 @@ impl Store {
             let mut snapshot = capture(&w, input).map_err(|e| e.to_string())?;
             {
                 let db = self.lock().map_err(|e| e.to_string())?;
-                snapshot.recalled = memory::recall(&db, &w, snapshot.text, snapshot.scope)
-                    .map_err(|e| e.to_string())?;
+                snapshot.recalled =
+                    memory::recall(&db, &w, &instruction(snapshot.text), snapshot.scope)
+                        .map_err(|e| e.to_string())?;
                 memory::attach(
                     &mut snapshot.context,
                     &snapshot.recalled,
@@ -378,30 +412,53 @@ impl Store {
                     .dates
                     .iter()
                     .filter(|d| {
-                        d.day.as_str() >= today
+                        !d.acknowledged
+                            && d.day.as_str() >= today
                             && snapshot.scope.is_none_or(|task| d.task == Some(task))
                     })
                     .take(12)
                     .collect::<Vec<_>>();
                 snapshot.context["upcoming"] = json!(agenda);
-                if matches!(input, Input::Chat(_)) {
+                if snapshot.scope.is_none() {
                     snapshot.context["counts"] = json!({"mine":w.tasks.iter().filter(|t|!t.archived&&t.status=="mine").count(),"active":w.tasks.iter().filter(|t|!t.archived&&t.status=="active").count()});
                 }
             }
+            let mut room = crate::harness::Request::history_room(&snapshot.context, budget);
+            if let Some(id) = snapshot.scope {
+                let task_room = if matches!(input, Input::Chat(_)) {
+                    room.portion(1, 2)
+                } else {
+                    room
+                };
+                let record = self
+                    .task_detail(
+                        id,
+                        snapshot.tasks[0].revision,
+                        input,
+                        snapshot.text,
+                        task_room,
+                    )
+                    .map_err(|e| e.to_string())?;
+                if record["contextTrimmed"] == true {
+                    snapshot.context["contextTrimmed"] = json!(true);
+                }
+                room = room.minus(&record.to_string());
+                snapshot.context["tasks"] = json!([record]);
+            }
             if matches!(input, Input::Chat(_)) {
-                let room = crate::harness::Request::history_room(&snapshot.context, budget);
                 history::attach(&mut snapshot.context, &w, room);
             }
             let start = std::time::Instant::now();
-            let (output, draft, source) =
-                if let Some(summary) = crate::harness::overview(&snapshot.context) {
-                    (summary, None, "本机事项统计")
-                } else {
-                    self.checkpoint(lease, "判断输入")
-                        .map_err(|e| e.to_string())?;
-                    let (text, draft) = infer(&snapshot.context, lease)?;
-                    (text, draft, source)
-                };
+            let (output, draft, source) = if let Some(reply) = &snapshot.clarify {
+                (json!({"action":"clarify","task":0,"reply":reply,"title":"","description":"","memory":""}).to_string(),None,selection::SOURCE)
+            } else if let Some(summary) = crate::harness::overview(&snapshot.context) {
+                (summary, None, "本机事项统计")
+            } else {
+                self.checkpoint(lease, "判断输入")
+                    .map_err(|e| e.to_string())?;
+                let (text, draft) = infer(&snapshot.context, lease)?;
+                (text, draft, source)
+            };
             let plan: Decision = serde_json::from_str(&output)
                 .map_err(|_| "模型未按约定返回，已保留原文，未执行任何修改。")?;
             self.commit_plan(
@@ -424,7 +481,7 @@ impl Store {
         &self,
         lease: Lease,
         s: Snapshot<'_>,
-        p: Decision,
+        mut p: Decision,
         source: &str,
         draft: Option<Draft>,
         elapsed: i64,
@@ -463,17 +520,41 @@ impl Store {
                 return Err(Error::Conflict);
             }
         }
-        let raw = s
-            .text
-            .split("\n\n引用资料《")
-            .next()
-            .unwrap_or_default()
-            .lines()
-            .filter(|l| !l.trim_start().starts_with('>'))
-            .collect::<Vec<_>>()
-            .join("\n")
-            .to_lowercase();
-        let tentative = raw.trim().is_empty() || hesitant(&raw);
+        let request = instruction(s.text);
+        let quoted = request != s.text;
+        let raw = request.to_lowercase();
+        let quote_only_action = quoted
+            && matches!(p.action.as_str(), "create" | "update" | "schedule")
+            && !matches_any(
+                &raw,
+                &[
+                    "建",
+                    "安排",
+                    "提醒",
+                    "跟进",
+                    "日程",
+                    "更新",
+                    "补充",
+                    "加入",
+                    "添加",
+                    "记录到",
+                    "改为",
+                    "改到",
+                    "完成",
+                    "勾选",
+                    "create ",
+                    "add ",
+                    "update ",
+                    "schedule ",
+                    "remind ",
+                    "follow up",
+                    "mark ",
+                ],
+            );
+        let tentative = quote_only_action
+            || raw.trim().is_empty()
+            || hesitant(&raw)
+            || s.context["clarifiedRequest"].as_str().is_some_and(hesitant);
         let mut linked = s.scope;
         let mut reply = p.reply.trim().to_owned();
         let mut change = None;
@@ -491,9 +572,52 @@ impl Store {
                 if active > 0 {
                     reply += &format!("另有 {active} 件正在进行。")
                 }
+                // A short, local action list. Dates are ordered by local time,
+                // then pins and recency break ties. Never infer a deadline.
+                let mut q=tx.prepare("SELECT t.id,t.title,coalesce(json_extract(t.properties,'$.下一步'),
+                        (SELECT json_extract(value,'$.text') FROM json_each(t.checklist)
+                         WHERE NOT json_extract(value,'$.done') ORDER BY key LIMIT 1),'')
+                      FROM tasks t LEFT JOIN dates d ON d.task=t.id AND d.acknowledged=0
+                      WHERE t.status='mine' AND t.archived=0 GROUP BY t.id
+                      ORDER BY min(d.day) IS NULL,min(d.day||d.time),t.pinned DESC,t.updated DESC,t.id DESC LIMIT 3")?;
+                let rows = q.query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?;
+                for row in rows {
+                    let (id, title, next) = row?;
+                    reply.push_str(&format!(
+                        "\nU-{id:03} · {}",
+                        title.replace(['\n', '\r'], " ")
+                    ));
+                    if !next.is_empty() && next != title {
+                        reply.push_str(&format!(" · {}", next.replace(['\n', '\r'], " ")));
+                    }
+                }
             }
 
             "delegate" if !tentative => {
+                // A writing request alone does not authorize changes to the work plan.
+                if !matches_any(
+                    &raw,
+                    &[
+                        "下一步",
+                        "清单",
+                        "规划",
+                        "计划",
+                        "拆解",
+                        "步骤",
+                        "plan",
+                        "next step",
+                        "checklist",
+                    ],
+                ) {
+                    p.next.clear();
+                    p.steps.clear();
+                }
                 if p.task > 0 {
                     linked = Some(actions::target(&s, p.task)?.id)
                 }
@@ -516,12 +640,13 @@ impl Store {
                 )?;
                 document = Some(tx.last_insert_rowid());
                 let task = linked.ok_or(Error::Invalid)?;
-                let rev = s
-                    .tasks
-                    .iter()
-                    .find(|t| t.id == task)
-                    .map_or(1, |t| t.revision);
-                changed(tx.execute("UPDATE tasks SET revision=revision+1,updated=unixepoch() WHERE id=? AND revision=?",params![task,rev])?)?;
+                if !p.complete.is_empty() || p.status == "done" {
+                    return Err(Error::Invalid);
+                }
+                let existing = s.tasks.iter().find(|t| t.id == task).copied();
+                let (props, steps) = actions::fields(existing, &p)?;
+                let rev = existing.map_or(1, |t| t.revision);
+                changed(tx.execute("UPDATE tasks SET properties=?,checklist=?,revision=revision+1,updated=unixepoch() WHERE id=? AND revision=? AND archived=0 AND status!='done'",params![encode(Some(props))?,encode(Some(steps))?,task,rev])?)?;
                 history(&tx, task)?;
                 trace.push_str(&format!(" → {}", draft.source));
 
@@ -538,7 +663,7 @@ impl Store {
             }
 
             "none" | "clarify" => {
-                if actions::unverified(&reply) {
+                if source != selection::SOURCE && actions::unverified(&reply) {
                     reply = "没有可核对的执行记录，本次仅保存了原文。".into();
                 }
             }
@@ -556,7 +681,7 @@ impl Store {
                 reply = String::new();
             }
             "create" | "update" | "schedule" | "delegate" if tentative => {
-                reply = "这次先保留原文，未修改事项。需要我正式跟进吗？".into()
+                reply = "这次先保留原文，未修改事项。".into()
             }
             "create" if s.scope.is_some() && (s.scope != Some(p.parent) || comment.is_some()) => {
                 reply = "已保留输入。本次没有另建事项。".into()
@@ -607,7 +732,28 @@ impl Store {
         if (p.action == "schedule" && !tentative || change.is_some() || document.is_some())
             && (!p.day.is_empty() || !p.time.is_empty() || p.action == "schedule")
         {
-            if p.status == "done" {
+            if p.status == "done"
+                || !matches_any(
+                    &raw,
+                    &[
+                        "安排",
+                        "提醒",
+                        "跟进",
+                        "日程",
+                        "截止",
+                        "到期",
+                        "定时",
+                        "排期",
+                        "remind",
+                        "schedule",
+                        "follow up",
+                        "follow-up",
+                        "deadline",
+                        "due ",
+                        "calendar",
+                    ],
+                )
+            {
                 return Err(Error::Invalid);
             }
             let (date, notice) = actions::schedule(&tx, &p, linked)?;
@@ -631,6 +777,9 @@ impl Store {
         if let Some(id) =
             message.filter(|_| s.learning && !overview && !tentative && p.action != "clarify")
         {
+            if quoted && memory::terms(&raw).is_disjoint(&memory::terms(&p.memory)) {
+                p.memory.clear();
+            }
             let suggestion = memory::Suggestion {
                 basis: &p.memory_basis,
                 body: &p.memory,
@@ -727,3 +876,6 @@ pub(super) fn undo(tx: &Connection, id: i64) -> Result<i64> {
     tx.execute("UPDATE receipts SET undone=1 WHERE id=?", [id])?;
     Ok(task)
 }
+
+#[cfg(test)]
+mod scenarios;

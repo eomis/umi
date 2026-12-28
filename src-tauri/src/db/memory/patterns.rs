@@ -28,9 +28,17 @@ pub(in crate::db) fn patterns(db: &Connection) -> Result<Vec<Pattern>> {
 
 pub(in crate::db) fn expire(db: &Connection) -> Result<()> {
     db.execute(
-        "DELETE FROM observations WHERE day<date('now','localtime','-89 days')",
+        "INSERT OR IGNORE INTO retired_sources SELECT message FROM observations
+        WHERE day<date('now','localtime','-89 days')",
         [],
     )?;
+    if db.execute(
+        "DELETE FROM observations WHERE day<date('now','localtime','-89 days')",
+        [],
+    )? > 0
+    {
+        db.execute("UPDATE memory_clock SET version=version+1 WHERE id=1", [])?;
+    }
     Ok(())
 }
 
@@ -50,7 +58,7 @@ pub(in crate::db) fn dismiss(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-fn signature(body: &str) -> String {
+pub(super) fn signature(body: &str) -> String {
     // Preserve negation, digits and operators. Do not merge by fuzzy similarity.
     body.trim_end_matches(['。', '！', '!', '.'])
         .split_whitespace()
@@ -59,15 +67,55 @@ fn signature(body: &str) -> String {
         .to_lowercase()
 }
 
+// Only treat explicit opposites with the same surrounding words as a
+// conflict. A shared topic alone ("Wednesday") is not a conflict.
+pub(super) fn conflicts(a: &str, b: &str) -> bool {
+    let a = signature(a);
+    let b = signature(b);
+    if a == b {
+        return true;
+    }
+    [
+        ("不再", ""),
+        ("不要", ""),
+        ("不用", ""),
+        ("不", ""),
+        ("禁止", "允许"),
+        ("开启", "关闭"),
+        ("始终", "从不"),
+        ("中文", "英文"),
+        ("简体", "繁体"),
+        ("先给", "最后给"),
+        ("do not ", ""),
+        ("don't ", ""),
+        ("not ", ""),
+        ("never ", "always "),
+        ("english", "chinese"),
+        ("enable ", "disable "),
+    ]
+    .iter()
+    .any(|(left, right)| {
+        (a.contains(left) && a.replacen(left, right, 1) == b)
+            || (b.contains(left) && b.replacen(left, right, 1) == a)
+    })
+}
+
+pub(super) fn blocked(db: &Connection, body: &str, except: i64) -> Result<bool> {
+    let mut stmt = db.prepare("SELECT body FROM memories WHERE id!=?")?;
+    for saved in stmt.query_map([except], |r| r.get::<_, String>(0))? {
+        if conflicts(&saved?, body) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn clear_match(db: &Connection, body: &str) -> Result<()> {
-    db.execute(
-        "INSERT OR IGNORE INTO retired_sources SELECT message FROM observations WHERE signature=?",
-        [signature(body)],
-    )?;
-    db.execute(
-        "DELETE FROM observations WHERE signature=?",
-        [signature(body)],
-    )?;
+    for row in patterns(db)? {
+        if conflicts(&row.body, body) {
+            dismiss(db, row.id)?;
+        }
+    }
     Ok(())
 }
 
@@ -89,21 +137,27 @@ pub(super) fn observe(
         return Ok(None);
     }
     expire(db)?;
-    // A manual, paused, or already promoted entry always wins.
-    let mut saved = db.prepare("SELECT body FROM memories")?;
-    for row in saved.query_map([], |r| r.get::<_, String>(0))? {
-        if signature(&row?) == key {
-            return Ok(None);
+    // Opposite observations are not votes for two competing defaults.
+    // A fresh day starts new evidence for the changed practice.
+    for row in patterns(db)? {
+        if row.category == category && signature(&row.body) != key && conflicts(&row.body, body) {
+            dismiss(db, row.id)?;
         }
     }
     let inserted = db.execute(
         "INSERT OR IGNORE INTO observations(message,signature,body,category,day)
          SELECT id,?1,?2,?3,date(created,'unixepoch','localtime')
-         FROM messages WHERE id=?4 AND role='user' AND created>=unixepoch('now','-90 days')
+         FROM messages WHERE id=?4 AND role='user' AND date(created,'unixepoch','localtime')>=date('now','localtime','-89 days')
          AND NOT EXISTS(SELECT 1 FROM retired_sources WHERE message=?4)",
         params![key, body, category, message],
     )?;
     if inserted == 0 {
+        // A second copy on the same day must not reappear after dismissal.
+        db.execute(
+            "INSERT OR IGNORE INTO retired_sources SELECT ?1
+            WHERE NOT EXISTS(SELECT 1 FROM observations WHERE message=?1)",
+            [message],
+        )?;
         return Ok(None);
     }
     let added = db.execute(
@@ -135,7 +189,10 @@ pub(super) fn refresh(db: &Connection, id: i64, body: &str, usage: &str) -> Resu
         )?;
         let mut counts = std::collections::BTreeMap::new();
         for input in stmt.query_map([id], |r| r.get::<_, String>(0))? {
-            let short = input?.chars().take(300).collect::<String>();
+            let short = crate::context::instruction(&input?)
+                .chars()
+                .take(300)
+                .collect::<String>();
             for term in terms(&short) {
                 if term.chars().count() <= 12 && !term.chars().any(|c| c.is_ascii_digit()) {
                     *counts.entry(term).or_insert(0) += 1;
@@ -155,7 +212,7 @@ pub(super) fn refresh(db: &Connection, id: i64, body: &str, usage: &str) -> Resu
 // An explicit rejection resets an unconfirmed pattern. Do not let a one-off
 // exception (or an ambiguous paraphrase) erase earlier evidence.
 pub(in crate::db) fn reject_pending(db: &Connection, input: &str) -> Result<()> {
-    if !["以后", "今后", "从现在起"]
+    if !["以后", "今后", "从现在起", "from now on", "going forward"]
         .iter()
         .any(|v| input.contains(v))
         || ["这次", "临时", "？", "?", "比如", "假设", "也许", "可能"]
@@ -165,9 +222,11 @@ pub(in crate::db) fn reject_pending(db: &Connection, input: &str) -> Result<()> 
         return Ok(());
     }
     for row in patterns(db)? {
-        if ["不用", "不要", "不必", "不再", "别再"]
-            .iter()
-            .any(|v| input.contains(&format!("{v}{}", signature(&row.body))))
+        if [
+            "不用", "不要", "不必", "不再", "别再", "stop ", "do not ", "don't ",
+        ]
+        .iter()
+        .any(|v| input.contains(&format!("{v}{}", signature(&row.body))))
         {
             dismiss(db, row.id)?;
         }

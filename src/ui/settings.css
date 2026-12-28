@@ -383,3 +383,18 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+#nav .update-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+#nav.narrow .profile .nav {
+  position: relative;
+}
+#nav.narrow .profile .update-dot {
+  position: absolute;
+  right: 4px;
+  top: 5px;
+}

@@ -17,6 +17,16 @@ On Windows, direct launches require an executable. Script wrappers may appear in
 
 ## Data flow
 
-The main model can receive recent turns, matched excerpts, the nickname, relevant memories, tasks and dates. Quotes travel with their new messages. The profile photo stays on the device. A delegate receives its role, the selected task, recent comments and current input. If continuation is permitted, it may read up to 8,000 characters of prior Agent output for that task. A different provider may process that text.
+The main model can receive recent turns, matched excerpts, the nickname, relevant memories, tasks and dates. A current quote can accompany a message. Quoted text does not select a task, authorize a delegate or supply search terms for memory. The profile photo stays on the device. A delegate receives its role, the selected task, budgeted discussion and current instructions. Attached references are forwarded only for a named worker in the selected task. If the user asks to continue or revise a draft and permits continuation, it may read up to 8,000 characters of prior Agent output for that task. A different provider may process that text.
 
 Keys are scoped to a normalized address in the system credential store. Do not put secrets in Agent instructions. Switching providers can send locally retained history to a new provider. Review [security guidance](../SECURITY.md) first.
+
+## Checking a failed call
+
+**Settings → Connections → Calls and usage** starts off. Turn it on before reproducing a problem and refresh after the call ends. It covers the main assistant, delegates and scheduled model calls through the provider adapters. A reply can still fail content validation. Retries are separate calls and may incur charges. Check the original task before retrying. A timeout can leave work running upstream. UMI keeps the selected provider.
+
+The process keeps up to 50 completed attempts in memory, newest first. Entries include the adapter, configured model ID (possibly private), completion time, elapsed time, a fixed outcome category and reported usage. They exclude URLs, executable paths, credentials, request and reply bodies, account data and raw errors. Clear also excludes calls already in flight. Turning recording off clears the list. Restarting resets it. This control covers the diagnostic list only. Workspace messages and task receipts have their own retention rules.
+
+- Compatible API replies can report prompt and completion tokens. Ollama can report prompt evaluation and generation counts. JSON print tools can report input and output tokens and total USD cost. UMI reads only those fields when present. Cache accounting can differ and costs may differ from the invoice. The Codex final message file provides no token breakdown.
+- Codex quota windows are a separate, on-demand snapshot. Refresh after sign-in or a reset. Claude checks sign-in. CodeBuddy checks local help and may report the previous call status. Missing fields stay unavailable.
+- An HTTP connection test reads up to 500 model names. Some gateways omit aliases or block listing. For authentication errors, check the saved key or local sign-in. For timeouts, restore service or check the local process, test again, then manually retry with the intended model.

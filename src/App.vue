@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, label as formatKind } from './i18n'
+import { tr } from './i18n'
 import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import {
   ArrowLeft,
@@ -16,13 +16,11 @@ import {
   History,
   Pin,
   Settings,
-  ArrowRight,
   Bell,
   ChevronRight,
 } from '@lucide/vue'
 import { useWorkspace } from './workspace'
 import {
-  findTasks,
   itemTitle,
   type Message,
   type Task,
@@ -33,12 +31,16 @@ import {
 import StatusMark from './ui/StatusMark.vue'
 import Dialog from './ui/Dialog.vue'
 import Attention from './Attention.vue'
-import { dueEntries } from './attention'
+import { dueEntries, reminderTarget } from './attention'
+import DesktopSettings from './DesktopSettings.vue'
+import { useDesktop } from './useDesktop'
 import UmiMark from './ui/UmiMark.vue'
 import Chat from './Chat.vue'
 import Board from './Board.vue'
 import TaskDetail from './TaskDetail.vue'
+import SearchPanel from './Search.vue'
 import Library from './Library.vue'
+import { checkUpdates, hasUpdate } from './updates'
 import Connections from './Connections.vue'
 import EntryEditor from './EntryEditor.vue'
 import { saved, example, showExample } from './prefs'
@@ -60,14 +62,14 @@ const config = computed(
       ['agent', Boxes, 'Agents'],
       ['memory', Fingerprint, tr('memory'), tr('personal')],
       ['auth', ShieldCheck, tr('profileAccess')],
+      ['general', Laptop, tr('general')],
     ] as const,
 )
 type Screen = (typeof nav.value)[number][0]
 const screen = ref<Screen>('chat'),
-  settings = ref<SettingsPage>(),
+  settings = ref<SettingsPage | 'general'>(),
   expanded = saved('recentPanel', false)
 const panel = ref<'create' | 'search' | 'date' | 'document' | 'inbox'>(),
-  query = ref(''),
   title = ref(''),
   description = ref(''),
   candidate = ref<Message>(),
@@ -99,6 +101,19 @@ const unread = computed(
 )
 const inbox = computed(() => available.value.filter((t) => unread.value.has(t.id)))
 const now = ref(new Date())
+const { controls, initialized } = useDesktop(data, ready, now, (event) => {
+  if (event.kind === 'compose') {
+    go('chat')
+    void nextTick(() => chat.value?.compose())
+    return
+  }
+  const target = reminderTarget(data.value, event.id, event.due)
+  if (target.kind === 'task') open(target.id)
+  else if (target.kind === 'date') {
+    go('agenda')
+    editor('date', target.date)
+  } else panel.value = 'inbox'
+})
 const clockTick = () => {
   now.value = new Date()
   if (due.value.some((d) => d.kind === '跟进' && d.task)) void reviewDue()
@@ -131,35 +146,6 @@ const mainTitle = computed(() =>
       ? 'UMI'
       : nav.value.find((n) => n[0] === screen.value)?.[2],
 )
-const matches = (s: string) => s.toLowerCase().includes(query.value.trim().toLowerCase())
-const results = computed(() => [
-  ...findTasks(data.value, query.value).map((t) => ({
-    key: 't' + t.id,
-    title: t.title,
-    label: t.archived ? tr('archive') : tr('tasks'),
-    act: () => open(t.id),
-  })),
-  ...data.value.messages
-    .filter((m) => matches(m.body))
-    .reverse()
-    .map((m) => ({ key: 'm' + m.id, title: m.body, label: tr('chat'), act: () => origin(m.id) })),
-  ...data.value.docs
-    .filter((d) => matches(d.title + ' ' + d.body))
-    .map((d) => ({
-      key: 'f' + d.id,
-      title: d.title,
-      label: tr('library'),
-      act: () => editor('document', d),
-    })),
-  ...data.value.dates
-    .filter((d) => matches(d.title + ' ' + d.day))
-    .map((d) => ({
-      key: 'd' + d.id,
-      title: d.day + ' ' + d.title,
-      label: formatKind(d.kind),
-      act: () => editor('date', d),
-    })),
-])
 function close() {
   panel.value = undefined
   error.value = ''
@@ -186,6 +172,7 @@ function configure(k: SettingsPage) {
   settings.value = k
 }
 function open(id: number, full = false, related = false) {
+  commentTarget.value = undefined
   close()
   if (related && current.value) trail.value.push(current.value)
   else trail.value = []
@@ -222,8 +209,15 @@ async function create() {
 function exitExample() {
   location.search = ''
 }
+const commentTarget = ref<number>()
+function jump(id: number, comment?: number) {
+  open(id)
+  if (comment)
+    void nextTick(() => {
+      if (current.value === id) commentTarget.value = comment
+    })
+}
 function search() {
-  query.value = ''
   panel.value = 'search'
 }
 function editor(
@@ -231,6 +225,7 @@ function editor(
   item?: Material | CalendarEntry,
   task: number | null = null,
 ) {
+  if (panel.value === 'search') leave()
   entry.value = item
   entryTask.value = task
   panel.value = kind
@@ -240,13 +235,15 @@ function origin(id: number) {
   void nextTick(() => chat.value?.origin(id))
 }
 function keyboard(e: KeyboardEvent) {
-  if (e.isComposing || document.querySelector('dialog[open]') || !ready.value) return
+  if (e.isComposing || !ready.value) return
+  const shortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'
+  if (document.querySelector(shortcut ? 'dialog[open]:not([data-detail])' : 'dialog[open]')) return
   if (e.key === 'Escape' && current.value) {
     back()
     return
   }
   if (!e.ctrlKey && !e.metaKey) return
-  if (e.key.toLowerCase() === 'k') {
+  if (shortcut) {
     e.preventDefault()
     search()
   }
@@ -259,12 +256,14 @@ async function start() {
   error.value = ''
   await load()
   if (ready.value) {
-    clockTick()
+    // Send the initial reminder plan before a local check-in can acknowledge dates.
+    void initialized.then(clockTick)
     await scan()
   }
 }
 onMounted(() => {
   void start()
+  void checkUpdates(true)
   window.addEventListener('keydown', keyboard)
 })
 onUnmounted(() => window.removeEventListener('keydown', keyboard))
@@ -297,10 +296,12 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <button
           class="nav"
           :aria-current="settings === k ? 'page' : undefined"
+          :title="k === 'general' && hasUpdate ? tr('updateAvailable') : undefined"
           :class="{ active: settings === k }"
           @click="settings = k"
         >
           <component :is="icon" class="i" :size="18" />{{ label }}
+          <span v-if="k === 'general' && hasUpdate" class="update-dot" />
         </button>
       </template>
       <div class="settings-bottom">
@@ -378,12 +379,13 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <button
           class="nav"
           :aria-label="tr('settings')"
-          :title="tr('settings')"
+          :title="tr(hasUpdate ? 'updateAvailable' : 'settings')"
           @click="configure('model')"
         >
           <Settings class="i" :size="expanded ? 18 : 20" /><b v-if="expanded">{{
             tr('settings')
           }}</b>
+          <span v-if="hasUpdate" class="update-dot" />
         </button>
       </div>
     </template>
@@ -440,7 +442,9 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     </main>
     <template v-else>
       <main v-if="settings" :key="settings">
+        <DesktopSettings v-if="settings === 'general'" :controls="controls" />
         <Connections
+          v-else
           :page="settings"
           @navigate="configure"
           @origin="origin"
@@ -468,6 +472,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     v-if="selected"
     :key="selected.id"
     :task="selected"
+    :target="commentTarget"
     :whole="whole"
     :can-back="!!trail.length"
     @close="leave"
@@ -525,22 +530,13 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </footer>
     </form>
   </Dialog>
-  <Dialog v-else-if="panel === 'search'" :title="tr('search')" @close="close"
-    ><div class="dbody">
-      <input
-        v-model="query"
-        autofocus
-        type="search"
-        :placeholder="tr('searchTasksCommentsChatEventsAndFiles')"
-        :aria-label="tr('searchFor')"
-      />
-      <button v-for="r in results" :key="r.key" class="row" @click="r.act">
-        <small>{{ r.label }}</small><span class="ell">{{ r.title }}</span
-        ><ArrowRight :size="14" />
-      </button>
-      <div class="empty" v-if="!results.length">{{ tr('noMatches') }}</div>
-    </div></Dialog
-  >
+  <SearchPanel
+    v-else-if="panel === 'search'"
+    @close="close"
+    @open="jump"
+    @origin="origin"
+    @edit="editor"
+  />
   <Attention
     v-else-if="panel === 'inbox'"
     :items="inbox"

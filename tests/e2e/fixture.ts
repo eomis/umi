@@ -12,9 +12,13 @@ export const test = base.extend<{ workspace: void }>({
       await page.addInitScript((state: Workspace) => {
         const key = 'fixture'
         let db: Workspace = JSON.parse(localStorage.getItem(key) || 'null') ?? state
+        let recording = false
+        let cleared = false
         const invoke = async (
           command: string,
           payload: {
+            enabled?: boolean | null
+            clear?: boolean
             nickname?: string
             progress: { onmessage: (phase: string) => void }
             command: JobCommand
@@ -25,6 +29,7 @@ export const test = base.extend<{ workspace: void }>({
             base: string
           },
         ) => {
+          if (command === 'pending_restore') return null
           const now = Math.floor(Date.now() / 1000)
           if (command === 'job_command') {
             const action = payload.command
@@ -55,6 +60,16 @@ export const test = base.extend<{ workspace: void }>({
             else throw Error('Unexpected job command')
             localStorage.setItem(key, JSON.stringify(db))
             return
+          }
+          if (command === 'check_update') {
+            sessionStorage.setItem('checks', String(Number(sessionStorage.getItem('checks')) + 1))
+            if (sessionStorage.getItem('offline')) throw 'updateNetwork'
+            return JSON.parse(sessionStorage.getItem('update') ?? 'null')
+          }
+          if (command === 'download_update') {
+            sessionStorage.setItem('download', JSON.stringify(payload))
+            if (sessionStorage.getItem('tampered')) throw 'updateInvalid'
+            return '/Downloads/UMI-1.10.0-windows-x86_64-setup.exe'
           }
           if (command === 'review_due') return 0
           if (command === 'pending') return structuredClone(db.pending ?? [])
@@ -127,6 +142,27 @@ export const test = base.extend<{ workspace: void }>({
             })
             localStorage.setItem(key, JSON.stringify(db))
             return
+          }
+          if (command === 'model_history') {
+            recording = payload.enabled ?? recording
+            if (payload.clear || !recording) cleared = true
+            if (payload.enabled) cleared = false
+            return {
+              enabled: recording,
+              rows:
+                recording && !cleared
+                  ? [
+                      {
+                        service: 'API',
+                        model: 'fixture-model',
+                        at: now,
+                        elapsed: 120,
+                        issue: 'timeout',
+                        usage: { input: 0, output: null, usd: null },
+                      },
+                    ]
+                  : [],
+            }
           }
           if (command === 'probe')
             return {
