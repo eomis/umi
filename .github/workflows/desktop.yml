@@ -69,6 +69,9 @@ jobs:
           if-no-files-found: warn
       - run: npm run native:check
       - run: npm run test:native-ui
+        # A hosted Windows session can occlude WebView2 for the entire test.
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows
       - run: npm run bundle -- --ci
       - name: Verify macOS app
         if: runner.os == 'macOS'
