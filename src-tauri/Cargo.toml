@@ -29,7 +29,7 @@ ureq = { version = "3", default-features = false, features = ["json", "native-tl
 tempfile = "3"
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
 url = "2"
-schemars = "0.8"
+schemars = "1.2"
 strsim = "0.11"
 rquickjs = "0.15.0"
 
