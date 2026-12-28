@@ -17,7 +17,7 @@ const open = ref(false),
     </div>
     <h2>{{ tr('typographyAndColors') }}</h2>
     <p>
-      {{ tr('developerToolNavigation') }}　<small>{{ tr('today1127') }}</small>
+      {{ tr('developerToolNavigation') }}&emsp;<small>{{ tr('today1127') }}</small>
     </p>
     <div class="row">
       <span

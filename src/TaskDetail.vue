@@ -202,14 +202,14 @@ function statusChanged(e: Event) {
   void update({ status })
 }
 function scrollEnd() {
-  nextTick(() => {
+  void nextTick(() => {
     if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight
   })
 }
 function reply(text: string) {
   quote.value = text
   panel.value = undefined
-  nextTick(() => input.value?.focus())
+  void nextTick(() => input.value?.focus())
 }
 const readyProviders = computed(() => availableSources(sources.value, tools.value))
 const enabledAgents = computed(() =>
@@ -221,7 +221,7 @@ const targets = computed(() => mentionedWorkers(draft.value, workers.value, read
 function mention(name: string) {
   draft.value = '@' + name + ' ' + draft.value
   panel.value = undefined
-  nextTick(() => input.value?.focus())
+  void nextTick(() => input.value?.focus())
 }
 function output(c: Comment) {
   return c.run?.document

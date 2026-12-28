@@ -99,7 +99,7 @@ function day(s?: number) {
   return shortDay(d) + ' · ' + weekday(d)
 }
 function bottom() {
-  nextTick(() => {
+  void nextTick(() => {
     if (feed.value) feed.value.scrollTop = feed.value.scrollHeight
   })
 }
@@ -162,7 +162,7 @@ function edit(m: Message) {
   draft.value = body
   refTask.value = m.task ?? 0
   quoteId.value = id
-  nextTick(() => {
+  void nextTick(() => {
     input.value?.focus()
     input.value?.setSelectionRange(body.length, body.length)
   })
@@ -170,7 +170,7 @@ function edit(m: Message) {
 function more() {
   const before = feed.value?.scrollHeight ?? 0
   limit.value += 36
-  nextTick(() => {
+  void nextTick(() => {
     if (feed.value) feed.value.scrollTop += feed.value.scrollHeight - before
   })
 }
@@ -222,7 +222,7 @@ function origin(id: number) {
     limit.value,
     data.value.messages.length - data.value.messages.findIndex((m) => m.id === id),
   )
-  nextTick(() => document.getElementById('message-' + id)?.scrollIntoView({ block: 'center' }))
+  void nextTick(() => document.getElementById('message-' + id)?.scrollIntoView({ block: 'center' }))
 }
 defineExpose({ origin })
 </script>

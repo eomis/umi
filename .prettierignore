@@ -4,4 +4,7 @@ package-lock.json
 test-results
 dist
 node_modules
+.local
+playwright-report
+coverage
 .tools

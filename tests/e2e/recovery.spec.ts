@@ -76,10 +76,24 @@ test('最小窗口内服务地址报错可见，日期和时间控件并排', as
   await page.getByLabel('返回 UMI').click()
   await page.locator('[data-nav=agenda]').click()
   await page.getByRole('button', { name: '新建日程' }).click()
-  const date = await page.locator('input[type=date]').boundingBox()
-  const time = await page.locator('input[type=time]').boundingBox()
-  expect(date?.y).toBe(time?.y)
-  expect(date!.width).toBeGreaterThan(180)
+  const date = page.locator('input[type=date]')
+  const time = page.locator('input[type=time]')
+  await expect(date).toBeInViewport({ ratio: 1 })
+  await expect(time).toBeInViewport({ ratio: 1 })
+  // Measure both controls in one frame, even during the dialog entrance animation.
+  await expect
+    .poll(() =>
+      date.evaluate((input) => {
+        const a = input.getBoundingClientRect()
+        const b = input.closest('form')!.querySelector('input[type=time]')!.getBoundingClientRect()
+        return {
+          aligned: Math.abs(a.top - b.top) <= 1,
+          separate: a.right <= b.left,
+          wideEnough: a.width > 180 && b.width > 180,
+        }
+      }),
+    )
+    .toEqual({ aligned: true, separate: true, wideEnough: true })
   await expect(page.getByRole('button', { name: '保存' })).toBeInViewport()
 })
 test('安排执行与普通评论分开，重开后可从铃铛取消', async ({ page }) => {

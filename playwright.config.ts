@@ -1,8 +1,9 @@
 import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests/e2e',
+  forbidOnly: !!process.env.CI,
   workers: 1,
-  timeout: 15000,
+  timeout: process.env.CI ? 30000 : 15000,
   use: {
     locale: 'zh-CN',
     baseURL: 'http://127.0.0.1:1420',

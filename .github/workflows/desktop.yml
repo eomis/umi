@@ -1,31 +1,72 @@
 name: Desktop
-on: [push, pull_request, workflow_dispatch]
-concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: macOS runner (choose Intel if Apple Silicon is at capacity)
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel, macos-26]
+
 permissions:
   contents: read
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  checks:
+    name: Lint, types and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
   verify:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-2025, "${{ inputs.macos || 'macos-15' }}"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: rustup default stable
       - run: npm ci
+      - run: npm run build
+      - run: npm test
       - run: npx playwright install chromium
-      - run: npm run check
+      - run: npm run test:ui
+        id: ui
+      - name: Save failed Playwright traces
+        if: failure() && steps.ui.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-${{ matrix.os }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 5
+          if-no-files-found: warn
       - run: npm run native:check
       - run: npm run test:native-ui
       - run: npm run bundle -- --ci

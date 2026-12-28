@@ -2,6 +2,7 @@
 
 ## Cases and results / 对应用例与验证结果
 
+- [ ] Ran `npm run verify` or listed skipped checks / 已运行 `npm run verify` 或列出跳过的检查
 - [ ] Tested success and failure paths / 已测试正常路径和失败路径
 - [ ] Reported macOS and Windows coverage / 已说明两个平台各自的测试情况
 - [ ] Checked both languages where applicable / 已按需检查中英文

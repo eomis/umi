@@ -237,7 +237,7 @@ function editor(
 }
 function origin(id: number) {
   go('chat')
-  nextTick(() => chat.value?.origin(id))
+  void nextTick(() => chat.value?.origin(id))
 }
 function keyboard(e: KeyboardEvent) {
   if (e.isComposing || document.querySelector('dialog[open]') || !ready.value) return
