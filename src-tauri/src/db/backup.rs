@@ -134,13 +134,14 @@ impl Backups {
             return Err(Failure::Storage);
         }
         let dir = self.folder.join("Backups");
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let created = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        if let Err(e) = builder.create(&dir) {
+            fs::DirBuilder::new().mode(0o700).create(&dir)
+        };
+        #[cfg(not(unix))]
+        let created = fs::create_dir(&dir);
+        if let Err(e) = created {
             if e.kind() != std::io::ErrorKind::AlreadyExists {
                 return Err(Failure::Storage);
             }
