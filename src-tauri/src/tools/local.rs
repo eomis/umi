@@ -175,7 +175,7 @@ mod platform {
         Storage::FileSystem::{
             GetDriveTypeW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            FILE_SHARE_READ,
+            FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
         },
         System::SystemInformation::GetSystemDirectoryW,
     };
@@ -212,12 +212,21 @@ mod platform {
             if !matches!(part, Component::Normal(_)) {
                 continue;
             }
+            // Ancestors need identity checks, never directory enumeration.
             let dir = OpenOptions::new()
-                .read(true)
+                .access_mode(FILE_READ_ATTRIBUTES)
                 .share_mode(FILE_SHARE_READ)
                 .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
                 .open(&current)
-                .map_err(|_| Error::Folder)?;
+                .map_err(|_error| {
+                    #[cfg(test)]
+                    eprintln!(
+                        "directory handle at depth {}: {:?}",
+                        held.len(),
+                        _error.raw_os_error()
+                    );
+                    Error::Folder
+                })?;
             let meta = info(&dir)?;
             if !dir.metadata().map_err(|_| Error::Folder)?.is_dir() {
                 return Err(Error::Folder);

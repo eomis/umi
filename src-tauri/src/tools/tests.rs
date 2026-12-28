@@ -11,9 +11,14 @@ use std::{
 use tempfile::{Builder, TempDir};
 
 fn temp() -> TempDir {
-    let base = std::env::temp_dir();
-    #[cfg(unix)]
-    let base = base.canonicalize().unwrap();
+    // Use a real path in fixtures. On Windows TEMP can contain a DOS short
+    // name and canonicalize returns a verbatim prefix that grants reject.
+    let base = std::env::temp_dir().canonicalize().unwrap();
+    #[cfg(windows)]
+    let base = {
+        let full = base.to_str().unwrap();
+        Path::new(full.strip_prefix(r"\\?\").unwrap_or(full))
+    };
     Builder::new()
         .prefix("umi-tools-")
         .tempdir_in(base)
