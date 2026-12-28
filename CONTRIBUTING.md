@@ -15,6 +15,24 @@ Follow the [setup instructions](README.md#run-from-source). Start with a user ac
 
 Use [tokens](src/ui/tokens.css), [desktop form styles](src/ui/desktop.css), Button, Dialog, StatusMark and UmiMark. Add default, disabled, keyboard and long-label states to the [gallery](src/ui/Gallery.vue). Check 1280 × 820 and 940 × 630. Give every icon an accessible name. Describe state in text. Restore focus on close and dismiss only the current layer on Escape. Respect composition input. Enter sends a chat message, Shift+Enter inserts a newline and Cmd/Ctrl+Enter posts a task comment.
 
-## Verification
+## Local checks
 
-Run `npm run format` and `cargo fmt --manifest-path src-tauri/Cargo.toml`, then follow the [verification sequence](README.md#verify-and-build). Keep the lockfiles. Use synthetic data. In a POSIX shell, `UMI_SHOTS=1 npm run test:ui` writes preview images to `.tools`. Review images before copying them into `docs/images`. Exclude logs, local profiles and credentials.
+Use Node.js 24 (see `.node-version`), stable Rust with rustfmt and Clippy, and the system dependencies in the [README](README.md#run-from-source). Run `npm ci` after dependency changes. Stop the desktop dev server before Playwright uses port 1420. For the [component gallery](http://127.0.0.1:1420/ui) alone, run `npm run dev`.
+
+| When                | Command                  | Coverage                                                            |
+| ------------------- | ------------------------ | ------------------------------------------------------------------- |
+| While editing       | `npm run check:quick`    | Prettier, ESLint, strict TypeScript, Vitest and documentation links |
+| After a UI change   | `npm run check`          | Quick checks, production web build and Playwright                   |
+| After a Rust change | `npm run native:check`   | rustfmt, Clippy with warnings denied, and locked Rust tests         |
+| Before submitting   | `npm run verify`         | All of the above and a real desktop WebView smoke test              |
+| Before distributing | `npm run bundle -- --ci` | Local platform bundle, without signing or notarization by default   |
+
+Install the test browser once with `npx playwright install chromium`. Run `npm run lint:fix`, `npm run format` and `cargo fmt --manifest-path src-tauri/Cargo.toml` to apply automatic fixes. Inspect the diff before committing. Keep both lockfiles in sync. Use `UMI_SHOTS=1 npm run test:ui` in a POSIX shell to capture synthetic screenshots under `.tools`.
+
+## CI and failure reports
+
+[Desktop](.github/workflows/desktop.yml) runs on pushes to main, pull requests and manual dispatches. Linux checks formatting, lint, types and unit tests independently of the macOS and Windows runners. Both desktop jobs build, test the UI, run native checks, open a temporary WebView and verify the output under `src-tauri/target/release/bundle`. A failure on one platform leaves the other running.
+
+For a browser failure, download the failed job’s Playwright artifact within five days. Run `npx playwright show-trace path/to/trace.zip`. Reproduce a single case with `npm run test:ui -- recovery.spec.ts -g "日期和时间"`. Inspect related controls in the same frame. Prefer layout constraints over exact subpixel coordinates.
+
+If a macOS runner was never acquired, use **Actions → Desktop → Run workflow** and select the Intel runner. That result covers Intel only. Never enable paid live model tests in CI. Describe any untested paths in the pull request.
